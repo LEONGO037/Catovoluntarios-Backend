@@ -1,6 +1,10 @@
 /**
  * ⚠ TEMPORAL (M03) — Reemplazar por el almacenamiento en Cloudflare R2.
  *
+ * TODO(storage — chriscc27 / Leonardo Delgado): StorageService.uploadFile(file, folder, true)
+ * ya sube a R2 privado, pero leerDocumento() solo lee claves `documentos/usuario_<id>/`.
+ * Hace falta una lectura privada genérica para los informes de P-09 antes de migrar.
+ *
  * init.sql espera en `informe_pdf_url` un enlace de R2. Mientras no existan
  * credenciales, los PDF se guardan en ./uploads y se registra una referencia
  * `local:<ruta>` que solo puede leerse mediante un endpoint protegido.

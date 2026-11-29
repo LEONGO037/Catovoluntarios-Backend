@@ -49,6 +49,7 @@ DROP TYPE IF EXISTS nivel_voluntario_enum CASCADE;
 DROP TYPE IF EXISTS estado_documento_enum CASCADE;
 DROP TYPE IF EXISTS asistencias_induccion_estado_induccion_enum CASCADE;
 DROP TYPE IF EXISTS tipo_documento_enum CASCADE;
+DROP TYPE IF EXISTS poblacion_sugerida_enum CASCADE;
 DROP TYPE IF EXISTS dictamen_psicologico_enum CASCADE;
 DROP TYPE IF EXISTS dictamen_entrevista_enum CASCADE;
 DROP TYPE IF EXISTS estado_cita_entrevista_enum CASCADE;
@@ -91,9 +92,8 @@ CREATE TYPE estado_postulacion_enum AS ENUM (
 CREATE TYPE estado_cita_entrevista_enum AS ENUM (
     'PROGRAMADA',
     'ASISTIO',
-    'FALTO',
-    'REPROGRAMADA',
-    'CANCELADA'
+    'NO_ASISTIO',
+    'REPROGRAMADA'
 );
 
 CREATE TYPE dictamen_entrevista_enum AS ENUM (
@@ -106,6 +106,16 @@ CREATE TYPE dictamen_psicologico_enum AS ENUM (
     'APROBADO',
     'OBSERVADO',
     'NO_HABILITADO'
+);
+
+-- M03: poblaciones aptas sugeridas en la evaluación psicológica (P-09), leídas por P-14
+CREATE TYPE poblacion_sugerida_enum AS ENUM (
+    'NINEZ_PRIMERA_INFANCIA',
+    'ADULTOS_MAYORES',
+    'SITUACION_CALLE_ADICCIONES',
+    'DISCAPACIDAD',
+    'SALUD_HOSPITALES',
+    'CUIDADO_ANIMAL_MEDIO_AMBIENTE'
 );
 
 CREATE TYPE tipo_documento_enum AS ENUM (
@@ -366,8 +376,13 @@ CREATE TABLE entrevistas (
     observaciones_compromiso TEXT,
     observaciones_trabajo_equipo TEXT,
     observaciones_recomendaciones TEXT,                       -- Campo solicitado por Pastoral
-    dictamen dictamen_entrevista_enum
+    dictamen dictamen_entrevista_enum,
+    -- M03: Bloque 2 de la ficha (P-08) y horarios definidos en la entrevista
+    manejo_transporte TEXT,
+    tiempo_semanal TEXT,
+    horarios_disponibles JSONB                                -- [{dia, horaInicio, horaFin}]
 );
+CREATE INDEX idx_entrevistas_fecha_estado ON entrevistas (fecha_hora_programada, estado);
 
 -- ====================================================================
 -- 10. TABLA: EVALUACIONES_PSICOLOGICAS (P-09: Test E-SRE y dictamen clínico)
@@ -380,11 +395,13 @@ CREATE TABLE evaluaciones_psicologicas (
     subdimensiones_esre JSONB,                                 -- Socialización, eficacia, proactividad, etc.
     dictamen dictamen_psicologico_enum NOT NULL,
     -- Campo crítico para ubicación inteligente
-    poblaciones_sugeridas TEXT NOT NULL,                      -- Ej: 'Apto para Adultos Mayores; No recomendado para Psiquiatría'
+    poblaciones_sugeridas poblacion_sugerida_enum[] NOT NULL, -- Poblaciones aptas (mínimo 1)
     observaciones_confidenciales TEXT,
     -- Enlace Cloudflare R2 para el informe psicológico en PDF
-    informe_pdf_url VARCHAR(1000) NOT NULL
+    informe_pdf_url VARCHAR(1000) NOT NULL,
+    CONSTRAINT chk_eval_poblaciones_minimo CHECK (cardinality(poblaciones_sugeridas) >= 1)
 );
+CREATE INDEX idx_eval_poblaciones_sugeridas ON evaluaciones_psicologicas USING GIN (poblaciones_sugeridas);
 
 -- ====================================================================
 -- 11. TABLA: DOCUMENTOS_VOLUNTARIO (P-10, P-11: Carga y validación de pólizas)

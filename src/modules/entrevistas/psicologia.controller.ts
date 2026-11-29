@@ -23,6 +23,7 @@ import {
   CrearEvaluacionPsicologicaDto,
   FiltroEvaluacionesDto,
 } from './dtos/evaluacion-psicologica.dto';
+import { GestionQueryDto } from './dtos/gestion.dto';
 import { PsicologiaService } from './psicologia.service';
 import type { ArchivoSubido } from './psicologia.service';
 import {
@@ -45,8 +46,8 @@ export class PsicologiaController {
   constructor(private readonly psicologiaService: PsicologiaService) {}
 
   @Get('postulantes')
-  listarPostulantes(): Promise<PostulanteEvaluable[]> {
-    return this.psicologiaService.listarPostulantes();
+  listarPostulantes(@Query() query: GestionQueryDto): Promise<PostulanteEvaluable[]> {
+    return this.psicologiaService.listarPostulantes(query.semestre);
   }
 
   @Get('evaluaciones')
