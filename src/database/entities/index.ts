@@ -14,3 +14,4 @@ export * from '../../modules/documentos/entities/sesion-induccion.entity';
 export * from '../../modules/documentos/entities/asistencia-induccion.entity';
 export * from '../../modules/semaforos/entities/evaluacion-proyecto.entity';
 export * from '../../modules/semaforos/entities/certificado-fundacion.entity';
+export * from '../../modules/gestiones/entities/semestre.entity';

@@ -197,10 +197,16 @@ CREATE TYPE estado_pago_pasajes_enum AS ENUM (
 -- ====================================================================
 CREATE TABLE semestres (
     id SERIAL PRIMARY KEY,
-    nombre VARCHAR(100) NOT NULL,                              -- Ej: 'Gestión Semestre 2/2026'
+    codigo VARCHAR(20) UNIQUE NOT NULL,                      -- Ej: '2/2026', '1/2027'
+    nombre VARCHAR(100) NOT NULL,                            -- Ej: 'Gestión Semestre 2/2026'
     fecha_inicio DATE NOT NULL,
     fecha_fin DATE NOT NULL,
-    activo BOOLEAN DEFAULT FALSE NOT NULL
+    fecha_inicio_convocatoria DATE,
+    fecha_fin_convocatoria DATE,
+    convocatoria_activa BOOLEAN DEFAULT FALSE NOT NULL,
+    activo BOOLEAN DEFAULT FALSE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 -- ====================================================================
@@ -821,5 +827,29 @@ JOIN instituciones i ON LOWER(i.nombre) = LOWER(p.institucion_nombre)
 WHERE NOT EXISTS (
     SELECT 1 FROM proyectos_receptores pr
     WHERE LOWER(pr.nombre_proyecto) = LOWER(p.nombre_proyecto) AND pr.semestre = '2/2026'
+);
+
+-- Semestre / Gestión inicial con convocatoria configurada
+INSERT INTO semestres (
+    codigo,
+    nombre,
+    fecha_inicio,
+    fecha_fin,
+    fecha_inicio_convocatoria,
+    fecha_fin_convocatoria,
+    convocatoria_activa,
+    activo
+)
+SELECT
+    '2/2026',
+    'Gestión Semestre 2/2026',
+    '2026-08-01',
+    '2026-12-20',
+    '2026-07-15',
+    '2026-12-15',
+    TRUE,
+    TRUE
+WHERE NOT EXISTS (
+    SELECT 1 FROM semestres WHERE codigo = '2/2026'
 );
 

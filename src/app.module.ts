@@ -19,6 +19,7 @@ import { UbicacionModule } from './modules/ubicacion/ubicacion.module';
 import { EntrevistasModule } from './modules/entrevistas/entrevistas.module';
 import { AsistenciaModule } from './modules/asistencia/asistencia.module';
 import { SimuladosM03Module } from './simulados-m03/simulados-m03.module';
+import { GestionesModule } from './modules/gestiones/gestiones.module';
 import { AuthenticationGuard } from './common/guards/authentication.guard';
 
 @Module({
@@ -53,6 +54,7 @@ import { AuthenticationGuard } from './common/guards/authentication.guard';
     EntrevistasModule,
     AsistenciaModule,
     SimuladosM03Module,
+    GestionesModule,
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: AuthenticationGuard }],

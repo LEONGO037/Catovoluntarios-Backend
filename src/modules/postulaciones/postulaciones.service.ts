@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
@@ -14,6 +15,7 @@ import { UserEntity, RolUsuario } from '../users/entities/user.entity';
 import { CreatePostulacionDto } from './dtos/create-postulacion.dto';
 import { FilterPostulacionesDto } from './dtos/filter-postulaciones.dto';
 import { UpdateEstadoPostulacionDto } from './dtos/update-estado-postulacion.dto';
+import { GestionesService } from '../gestiones/gestiones.service';
 import * as bcrypt from 'bcryptjs';
 
 @Injectable()
@@ -24,6 +26,8 @@ export class PostulacionesService {
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly gestionesService?: GestionesService,
   ) {}
 
   /**
@@ -50,6 +54,16 @@ export class PostulacionesService {
    * Registra una postulación con validaciones institucionales y aprovisionamiento de usuario
    */
   async create(createDto: CreatePostulacionDto): Promise<PostulacionEntity> {
+    if (this.gestionesService) {
+      const convocatoria = await this.gestionesService.obtenerConvocatoriaActual();
+      if (!convocatoria.abierta) {
+        throw new BadRequestException(convocatoria.mensaje);
+      }
+      if (!createDto.semestre && convocatoria.codigo) {
+        createDto.semestre = convocatoria.codigo;
+      }
+    }
+
     // Validación de carga académica
     if (createDto.numeroMaterias > 6) {
       throw new BadRequestException(

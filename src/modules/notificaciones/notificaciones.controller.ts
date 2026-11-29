@@ -15,7 +15,13 @@ class FiltroNotificacionesDto {
 
 @Controller('notificaciones')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.VOLUNTARIO, Role.POSTULANTE)
+@Roles(
+  Role.ADMIN_PASTORAL,
+  Role.CATOLIDER,
+  Role.VOLUNTARIO,
+  Role.ENCARGADO_RECEPTOR,
+  Role.POSTULANTE,
+)
 export class NotificacionesController {
   constructor(private readonly notificaciones: NotificacionesService) {}
 
