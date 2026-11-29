@@ -9,12 +9,23 @@ import { SubdimensionesEsre } from '../entities/evaluacion-psicologica.entity';
 import { CatoliderActivo } from '../../../simulados-m03/lecturas-externas.service';
 
 // ---------- P-07 ----------
+/** Entrevistador que ya tiene una cita en la franja (solo se informa al personal). */
+export interface EntrevistadorOcupado {
+  catoliderId: number;
+  nombreCompleto: string;
+  estado: EstadoCitaEntrevista;
+}
+
 export interface FranjaDisponible {
   inicio: string; // ISO 8601
   hora: string; // HH:mm local
   capacidad: number;
   ocupadas: number;
+  libres: number;
+  pasada: boolean;
   disponible: boolean;
+  /** Vacío para el Postulante (privacidad). */
+  entrevistadoresOcupados: EntrevistadorOcupado[];
 }
 
 export interface DiaAgenda {
@@ -24,6 +35,9 @@ export interface DiaAgenda {
 }
 
 export interface DisponibilidadSemanal {
+  gestion: string;
+  /** Entrevistadores de la gestión. Vacío para el Postulante. */
+  catolideres: CatoliderActivo[];
   semanaInicio: string;
   horaInicio: string;
   horaFin: string;
@@ -39,6 +53,14 @@ export interface PostulanteCita {
   ci: string;
   carrera: string;
   edad: number;
+  gestion: string;
+}
+
+/** Postulante que puede recibir turno en el modal de asignación (P-07). */
+export interface PostulanteAsignable extends PostulanteCita {
+  /** null: sin cita previa. NO_ASISTIO o REPROGRAMADA: se le da un turno nuevo sobre la misma fila. */
+  estadoCitaPrevia: EstadoCitaEntrevista.NO_ASISTIO | EstadoCitaEntrevista.REPROGRAMADA | null;
+  entrevistaId: number | null;
 }
 
 export interface CitaVista {
@@ -56,6 +78,7 @@ export interface CitaVista {
 
 export interface CitasDelDia {
   fecha: string;
+  gestion: string;
   catolideres: CatoliderActivo[];
   citas: CitaVista[];
 }

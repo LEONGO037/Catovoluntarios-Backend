@@ -6,6 +6,7 @@ import { EntrevistasController } from './entrevistas.controller';
 import { EntrevistasService } from './entrevistas.service';
 import { PsicologiaController } from './psicologia.controller';
 import { PsicologiaService } from './psicologia.service';
+import { NotificadorCitasService } from './notificaciones/notificador-citas.service';
 import { SimuladosM03Module } from '../../simulados-m03/simulados-m03.module';
 
 /** M03 — Entrevistas (P-07, P-08) y Evaluación Psicológica E-SRE (P-09). */
@@ -15,7 +16,7 @@ import { SimuladosM03Module } from '../../simulados-m03/simulados-m03.module';
     SimuladosM03Module,
   ],
   controllers: [EntrevistasController, PsicologiaController],
-  providers: [EntrevistasService, PsicologiaService],
+  providers: [EntrevistasService, PsicologiaService, NotificadorCitasService],
   exports: [EntrevistasService, PsicologiaService],
 })
 export class EntrevistasModule {}

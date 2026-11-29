@@ -1,26 +1,31 @@
-// Copias exactas de los ENUM de src/database/init.sql (+ migración M03).
+// Copias exactas de los ENUM de src/database/init.sql (+ migraciones M03).
 
-/** estado_cita_entrevista_enum */
+/** estado_cita_entrevista_enum (migración M03 1795392000010: FALTO → NO_ASISTIO, sin CANCELADA) */
 export enum EstadoCitaEntrevista {
   PROGRAMADA = 'PROGRAMADA',
   ASISTIO = 'ASISTIO',
-  FALTO = 'FALTO',
+  NO_ASISTIO = 'NO_ASISTIO',
   REPROGRAMADA = 'REPROGRAMADA',
-  CANCELADA = 'CANCELADA',
 }
 
 /** Estados que el Catolíder/Admin puede marcar desde la lista diaria (P-07). */
 export const ESTADOS_MARCADO_RAPIDO = [
   EstadoCitaEntrevista.ASISTIO,
-  EstadoCitaEntrevista.FALTO,
+  EstadoCitaEntrevista.NO_ASISTIO,
   EstadoCitaEntrevista.REPROGRAMADA,
 ] as const;
 
-/** Estados que ocupan una franja del calendario. */
+/** Estados que ocupan una franja del calendario (y al entrevistador en ella). */
 export const ESTADOS_QUE_OCUPAN_FRANJA = [
   EstadoCitaEntrevista.PROGRAMADA,
   EstadoCitaEntrevista.ASISTIO,
-  EstadoCitaEntrevista.FALTO,
+  EstadoCitaEntrevista.NO_ASISTIO,
+];
+
+/** Citas que pueden recibir un turno nuevo sobre la misma fila (postulacion_id es UNIQUE). */
+export const ESTADOS_REASIGNABLES = [
+  EstadoCitaEntrevista.NO_ASISTIO,
+  EstadoCitaEntrevista.REPROGRAMADA,
 ];
 
 /** dictamen_entrevista_enum */
@@ -30,7 +35,11 @@ export enum DictamenEntrevista {
   NO_RECOMENDADO = 'NO_RECOMENDADO',
 }
 
-/** dictamen_psicologico_enum */
+/**
+ * dictamen_psicologico_enum. El documento los llama Apto / Observado / No apto;
+ * los valores no se renombran porque Ubicación (P-14) los lee tal cual. Las
+ * etiquetas del documento se muestran en la interfaz de M03.
+ */
 export enum DictamenPsicologico {
   APROBADO = 'APROBADO',
   OBSERVADO = 'OBSERVADO',

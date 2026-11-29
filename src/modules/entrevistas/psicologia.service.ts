@@ -52,8 +52,9 @@ export class PsicologiaService {
     private readonly almacenamiento: AlmacenamientoLocalService,
   ) {}
 
-  /** Postulantes que ya asistieron a su entrevista. */
-  async listarPostulantes(): Promise<PostulanteEvaluable[]> {
+  /** Postulantes de la gestión que ya asistieron a su entrevista. */
+  async listarPostulantes(semestre?: string): Promise<PostulanteEvaluable[]> {
+    const gestion = (await this.lecturas.resolverGestion(semestre)).codigo;
     const asistidas = await this.entrevistas.find({
       where: { estado: EstadoCitaEntrevista.ASISTIO },
       order: { fechaHoraProgramada: 'DESC' },
@@ -69,7 +70,7 @@ export class PsicologiaService {
 
     return asistidas.flatMap((e) => {
       const postulante = postulantes.get(e.postulacionId);
-      if (!postulante) return [];
+      if (!postulante || postulante.gestion !== gestion) return [];
       const evaluacion = porPostulacion.get(e.postulacionId);
       return [
         {
@@ -182,10 +183,11 @@ export class PsicologiaService {
       consulta.andWhere('ev.dictamen = :dictamen', { dictamen: filtro.dictamen });
     }
     const filas = await consulta.getMany();
+    const gestion = (await this.lecturas.resolverGestion(filtro.semestre)).codigo;
     const postulantes = await this.lecturas.obtenerPostulantes(filas.map((f) => f.postulacionId));
     return filas.flatMap((f) => {
       const postulante = postulantes.get(f.postulacionId);
-      if (!postulante) return [];
+      if (!postulante || postulante.gestion !== gestion) return [];
       return [
         {
           id: f.id,

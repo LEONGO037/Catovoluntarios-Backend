@@ -3,12 +3,14 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { Between, DataSource, EntityManager, In, Not, QueryFailedError, Repository } from 'typeorm';
 import { Role } from '../../common/enums/role.enum';
 import {
+  CatoliderActivo,
   LecturasExternasService,
   PostulanteResumen,
 } from '../../simulados-m03/lecturas-externas.service';
@@ -20,14 +22,23 @@ import {
 } from './dtos/agenda.dto';
 import { RegistrarFichaEntrevistaDto } from './dtos/ficha-entrevista.dto';
 import { EntrevistaEntity } from './entities/entrevista.entity';
-import { ESTADOS_QUE_OCUPAN_FRANJA, EstadoCitaEntrevista } from './enums/entrevistas.enums';
+import {
+  ESTADOS_QUE_OCUPAN_FRANJA,
+  ESTADOS_REASIGNABLES,
+  EstadoCitaEntrevista,
+} from './enums/entrevistas.enums';
+import {
+  NotificacionCita,
+  NotificadorCitasService,
+} from './notificaciones/notificador-citas.service';
 import {
   CitaVista,
-  DiaAgenda,
   CitasDelDia,
   DetalleEntrevista,
+  DiaAgenda,
   DisponibilidadSemanal,
   MiEntrevista,
+  PostulanteAsignable,
   PostulanteCita,
 } from './types/respuestas.types';
 import { UsuarioAutenticado } from './types/usuario-autenticado';
@@ -43,10 +54,18 @@ import {
   rangoDelDia,
   sumarDias,
 } from './utils/franjas.util';
+import { esTransicionValida } from './utils/transiciones-cita.util';
 
 const ESTADO_POSTULACION_HABILITADA = 'APTO_ENTREVISTA';
 const CLAVE_BLOQUEO_FRANJA = 3003;
 const MS_SEMANA = 7 * 24 * 60 * 60 * 1000;
+
+const ETIQUETA_ESTADO: Record<EstadoCitaEntrevista, string> = {
+  [EstadoCitaEntrevista.PROGRAMADA]: 'Programada',
+  [EstadoCitaEntrevista.ASISTIO]: 'Asistió',
+  [EstadoCitaEntrevista.NO_ASISTIO]: 'No asistió',
+  [EstadoCitaEntrevista.REPROGRAMADA]: 'Por reprogramar',
+};
 
 export function aPostulanteCita(p: PostulanteResumen): PostulanteCita {
   return {
@@ -56,6 +75,7 @@ export function aPostulanteCita(p: PostulanteResumen): PostulanteCita {
     ci: p.ci,
     carrera: p.carrera,
     edad: p.edad,
+    gestion: p.gestion,
   };
 }
 
@@ -66,38 +86,52 @@ function esViolacionUnica(error: unknown): boolean {
   );
 }
 
+function esPersonal(usuario: UsuarioAutenticado): boolean {
+  return usuario.rol === Role.ADMIN_PASTORAL || usuario.rol === Role.CATOLIDER;
+}
+
 @Injectable()
 export class EntrevistasService {
+  private readonly logger = new Logger(EntrevistasService.name);
+
   constructor(
     @InjectRepository(EntrevistaEntity)
     private readonly entrevistas: Repository<EntrevistaEntity>,
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly lecturas: LecturasExternasService,
+    private readonly notificador: NotificadorCitasService,
   ) {}
 
   // ===================== P-07: Agenda =====================
 
-  async disponibilidad(semana?: string): Promise<DisponibilidadSemanal> {
+  async disponibilidad(
+    usuario: UsuarioAutenticado,
+    semana?: string,
+    semestre?: string,
+  ): Promise<DisponibilidadSemanal> {
     const config = obtenerAgendaConfig();
     const referencia = semana ?? fechaLocal(new Date(), config.zonaHoraria);
     if (!esFechaValida(referencia)) {
       throw new BadRequestException('semana no es una fecha válida');
     }
+    const gestion = await this.gestionDelUsuario(usuario, semestre);
     const lunes = lunesDeSemana(referencia);
     const desde = instanteLocal(lunes, '00:00', config.zonaHoraria);
     const hasta = new Date(desde.getTime() + MS_SEMANA - 1);
 
-    const capacidad = (await this.lecturas.listarCatoliderActivos()).length;
-    const citas = await this.entrevistas.find({
-      where: {
-        fechaHoraProgramada: Between(desde, hasta),
-        estado: In(ESTADOS_QUE_OCUPAN_FRANJA),
-      },
+    const catolideres = await this.lecturas.listarCatoliderActivos(gestion);
+    const capacidad = catolideres.length;
+    const enSemana = await this.entrevistas.find({
+      where: { fechaHoraProgramada: Between(desde, hasta), estado: In(ESTADOS_QUE_OCUPAN_FRANJA) },
     });
-    const ocupacion = new Map<number, number>();
+    const { citas } = await this.deLaGestion(enSemana, gestion);
+
+    const verDetalle = esPersonal(usuario);
+    const nombres = verDetalle ? await this.nombresEntrevistadores(citas, catolideres) : new Map<number, string>();
+    const porFranja = new Map<number, EntrevistaEntity[]>();
     citas.forEach((c) => {
       const t = c.fechaHoraProgramada.getTime();
-      ocupacion.set(t, (ocupacion.get(t) ?? 0) + 1);
+      porFranja.set(t, [...(porFranja.get(t) ?? []), c]);
     });
 
     const ahora = Date.now();
@@ -111,19 +145,35 @@ export class EntrevistasService {
         diaIso: diaIso(fecha),
         franjas: horas.map((hora) => {
           const inicio = instanteLocal(fecha, hora, config.zonaHoraria);
-          const ocupadas = ocupacion.get(inicio.getTime()) ?? 0;
+          const enLaFranja = porFranja.get(inicio.getTime()) ?? [];
+          const ocupadas = enLaFranja.length;
+          const libres = Math.max(capacidad - ocupadas, 0);
+          const pasada = inicio.getTime() <= ahora;
           return {
             inicio: inicio.toISOString(),
             hora,
             capacidad,
             ocupadas,
-            disponible: inicio.getTime() > ahora && ocupadas < capacidad,
+            libres,
+            pasada,
+            disponible: !pasada && libres > 0,
+            entrevistadoresOcupados: verDetalle
+              ? enLaFranja
+                  .filter((c): c is EntrevistaEntity & { catoliderId: number } => c.catoliderId !== null)
+                  .map((c) => ({
+                    catoliderId: c.catoliderId,
+                    nombreCompleto: nombres.get(c.catoliderId) ?? 'Entrevistador',
+                    estado: c.estado,
+                  }))
+              : [],
           };
         }),
       });
     }
 
     return {
+      gestion,
+      catolideres: verDetalle ? catolideres : [],
       semanaInicio: lunes,
       horaInicio: config.horaInicio,
       horaFin: config.horaFin,
@@ -133,51 +183,86 @@ export class EntrevistasService {
     };
   }
 
-  async agendar(usuario: UsuarioAutenticado, dto: AgendarEntrevistaDto): Promise<CitaVista> {
-    let postulacionId: number;
-    if ((usuario.rol === Role.ADMIN_PASTORAL || usuario.rol === Role.CATOLIDER) && dto.postulacionId) {
-      const p = await this.lecturas.obtenerPostulante(dto.postulacionId);
-      postulacionId = p.postulacionId;
-    } else {
-      const postulacion = await this.lecturas.obtenerPostulacionActivaDeUsuario(usuario.id);
-      if (!postulacion) {
-        throw new NotFoundException('No tienes una postulación registrada en el semestre activo');
-      }
-      if (postulacion.estadoPostulacion !== ESTADO_POSTULACION_HABILITADA) {
-        throw new BadRequestException('Tu postulación todavía no está habilitada para la entrevista');
-      }
-      postulacionId = postulacion.postulacionId;
-    }
-
-    const existente = await this.entrevistas.findOne({
-      where: { postulacionId },
+  /**
+   * Postulantes de la gestión que pueden recibir turno: APTO_ENTREVISTA y sin cita,
+   * o con una cita previa que quedó en No asistió o Por reprogramar (sin ficha).
+   */
+  async postulantesAsignables(semestre?: string): Promise<PostulanteAsignable[]> {
+    const gestion = (await this.lecturas.resolverGestion(semestre)).codigo;
+    const aptas = await this.lecturas.listarPostulacionesAptas(gestion);
+    if (aptas.length === 0) return [];
+    const existentes = await this.entrevistas.find({
+      where: { postulacionId: In(aptas.map((p) => p.postulacionId)) },
     });
-    if (existente) {
+    const porPostulacion = new Map(existentes.map((e) => [e.postulacionId, e]));
+
+    return aptas.flatMap((p): PostulanteAsignable[] => {
+      const cita = porPostulacion.get(p.postulacionId);
+      if (!cita) {
+        return [{ ...aPostulanteCita(p), estadoCitaPrevia: null, entrevistaId: null }];
+      }
+      if (cita.dictamen !== null || !ESTADOS_REASIGNABLES.includes(cita.estado)) return [];
+      return [
+        {
+          ...aPostulanteCita(p),
+          estadoCitaPrevia: cita.estado as EstadoCitaEntrevista.NO_ASISTIO | EstadoCitaEntrevista.REPROGRAMADA,
+          entrevistaId: cita.id,
+        },
+      ];
+    });
+  }
+
+  async agendar(
+    usuario: UsuarioAutenticado,
+    dto: AgendarEntrevistaDto,
+    semestre?: string,
+  ): Promise<CitaVista> {
+    const postulante = await this.postulanteParaAgendar(usuario, dto, semestre);
+    const existente = await this.entrevistas.findOne({
+      where: { postulacionId: postulante.postulacionId },
+    });
+    if (existente && (existente.dictamen !== null || !ESTADOS_REASIGNABLES.includes(existente.estado))) {
       throw new ConflictException(
-        'Ya existe una entrevista registrada para esta postulación. Si necesitas cambiarla, usa la opción Reprogramar.',
+        'Esta postulación ya tiene una entrevista vigente. Si necesitas cambiarla, usa la opción Reprogramar.',
       );
     }
     const fechaHora = this.validarFranja(dto.fechaHora);
 
+    let guardada: EntrevistaEntity;
     try {
-      const guardada = await this.dataSource.transaction(async (manager) => {
+      guardada = await this.dataSource.transaction(async (manager) => {
         await this.bloquearFranja(manager, fechaHora);
-        const catoliderId = dto.catoliderId ?? (await this.elegirCatolider(manager, fechaHora, null, null));
+        const excluir = existente?.id ?? null;
+        const catoliderId =
+          dto.catoliderId !== undefined
+            ? await this.validarCatoliderLibre(manager, fechaHora, dto.catoliderId, excluir, postulante.gestion)
+            : await this.elegirCatolider(manager, fechaHora, null, excluir, postulante.gestion);
+
+        if (existente) {
+          // postulacion_id es UNIQUE: el nuevo turno se registra sobre la misma fila.
+          existente.catoliderId = catoliderId;
+          existente.fechaHoraProgramada = fechaHora;
+          existente.estado = EstadoCitaEntrevista.PROGRAMADA;
+          return manager.save(existente);
+        }
         const nueva = manager.create(EntrevistaEntity, {
-          postulacionId,
+          postulacionId: postulante.postulacionId,
           catoliderId,
           fechaHoraProgramada: fechaHora,
           estado: EstadoCitaEntrevista.PROGRAMADA,
         });
         return manager.save(nueva);
       });
-      return this.aVista(guardada, usuario);
     } catch (error) {
       if (esViolacionUnica(error)) {
         throw new ConflictException('Ya existe una entrevista registrada para esta postulación');
       }
       throw error;
     }
+
+    // Avisos después de confirmar la transacción: nunca se notifica algo revertido.
+    await this.avisar(this.avisosDeCita(guardada, postulante, 'CITA_AGENDADA'));
+    return this.aVista(guardada, usuario);
   }
 
   async miEntrevista(usuario: UsuarioAutenticado): Promise<MiEntrevista> {
@@ -198,22 +283,21 @@ export class EntrevistasService {
     };
   }
 
-  async citasDelDia(usuario: UsuarioAutenticado, fecha: string): Promise<CitasDelDia> {
+  async citasDelDia(usuario: UsuarioAutenticado, fecha: string, semestre?: string): Promise<CitasDelDia> {
     if (!esFechaValida(fecha)) {
       throw new BadRequestException('fecha no es una fecha válida');
     }
+    const gestion = (await this.lecturas.resolverGestion(semestre)).codigo;
     const { desde, hasta } = rangoDelDia(fecha, obtenerAgendaConfig().zonaHoraria);
-    const [catolideres, citas] = await Promise.all([
-      this.lecturas.listarCatoliderActivos(),
+    const [catolideres, delDia] = await Promise.all([
+      this.lecturas.listarCatoliderActivos(gestion),
       this.entrevistas.find({
-        where: {
-          fechaHoraProgramada: Between(desde, new Date(hasta.getTime() - 1)),
-          estado: Not(EstadoCitaEntrevista.CANCELADA),
-        },
+        where: { fechaHoraProgramada: Between(desde, new Date(hasta.getTime() - 1)) },
         order: { fechaHoraProgramada: 'ASC', id: 'ASC' },
       }),
     ]);
-    return { fecha, catolideres, citas: await this.aVistas(citas, usuario) };
+    const { citas, postulantes } = await this.deLaGestion(delDia, gestion);
+    return { fecha, gestion, catolideres, citas: await this.aVistas(citas, usuario, postulantes) };
   }
 
   async cambiarEstado(
@@ -226,11 +310,28 @@ export class EntrevistasService {
     if (entrevista.dictamen !== null) {
       throw new ConflictException('La ficha de esta entrevista ya fue registrada; su estado no puede cambiar');
     }
-    if (entrevista.estado === EstadoCitaEntrevista.CANCELADA) {
-      throw new ConflictException('La cita está cancelada');
+    if (!esTransicionValida(entrevista.estado, dto.estado, false)) {
+      throw new ConflictException(
+        `No se puede pasar de «${ETIQUETA_ESTADO[entrevista.estado]}» a «${ETIQUETA_ESTADO[dto.estado]}»`,
+      );
     }
     entrevista.estado = dto.estado;
-    return this.aVista(await this.entrevistas.save(entrevista), usuario);
+    const guardada = await this.entrevistas.save(entrevista);
+
+    if (dto.estado === EstadoCitaEntrevista.REPROGRAMADA) {
+      const postulante = await this.lecturas.obtenerPostulante(guardada.postulacionId);
+      await this.avisar([
+        {
+          destinatarioId: postulante.userId,
+          titulo: 'Tu entrevista debe reprogramarse',
+          mensaje: 'Elige un nuevo turno para tu entrevista presencial en el calendario.',
+          tipo: 'CITA_POR_REPROGRAMAR',
+          enlace: '/entrevistas',
+          gestion: postulante.gestion,
+        },
+      ]);
+    }
+    return this.aVista(guardada, usuario);
   }
 
   async reprogramar(
@@ -239,25 +340,22 @@ export class EntrevistasService {
     dto: ReprogramarEntrevistaDto,
   ): Promise<CitaVista> {
     const entrevista = await this.buscar(id);
+    const postulante = await this.lecturas.obtenerPostulante(entrevista.postulacionId);
     let estadosPermitidos: EstadoCitaEntrevista[];
     if (usuario.rol === Role.POSTULANTE) {
-      const postulante = await this.lecturas.obtenerPostulante(entrevista.postulacionId);
       if (postulante.userId !== usuario.id) {
         throw new ForbiddenException('Solo puedes reprogramar tu propia entrevista');
       }
       estadosPermitidos = [EstadoCitaEntrevista.PROGRAMADA, EstadoCitaEntrevista.REPROGRAMADA];
     } else {
       this.verificarGestion(usuario, entrevista);
-      estadosPermitidos = [
-        EstadoCitaEntrevista.PROGRAMADA,
-        EstadoCitaEntrevista.REPROGRAMADA,
-        EstadoCitaEntrevista.FALTO,
-      ];
+      estadosPermitidos = [EstadoCitaEntrevista.PROGRAMADA, ...ESTADOS_REASIGNABLES];
     }
     if (entrevista.dictamen !== null || !estadosPermitidos.includes(entrevista.estado)) {
       throw new ConflictException('Esta entrevista ya no puede reprogramarse');
     }
     const fechaHora = this.validarFranja(dto.fechaHora);
+    const catoliderAnterior = entrevista.catoliderId;
 
     const guardada = await this.dataSource.transaction(async (manager) => {
       await this.bloquearFranja(manager, fechaHora);
@@ -266,25 +364,41 @@ export class EntrevistasService {
         fechaHora,
         entrevista.catoliderId,
         entrevista.id,
+        postulante.gestion,
       );
       entrevista.fechaHoraProgramada = fechaHora;
       entrevista.estado = EstadoCitaEntrevista.PROGRAMADA;
       return manager.save(entrevista);
     });
+
+    const avisos = this.avisosDeCita(guardada, postulante, 'CITA_REPROGRAMADA');
+    if (catoliderAnterior !== null && catoliderAnterior !== guardada.catoliderId) {
+      avisos.push({
+        destinatarioId: catoliderAnterior,
+        titulo: 'Cita de entrevista liberada',
+        mensaje: `La entrevista de ${postulante.nombreCompleto} fue reasignada a otro entrevistador.`,
+        tipo: 'CITA_LIBERADA',
+        enlace: '/entrevistas',
+        gestion: postulante.gestion,
+      });
+    }
+    await this.avisar(avisos);
     return this.aVista(guardada, usuario);
   }
 
   // ===================== P-08: Ficha =====================
 
-  async listarFichas(usuario: UsuarioAutenticado): Promise<CitaVista[]> {
-    const citas = await this.entrevistas.find({
+  async listarFichas(usuario: UsuarioAutenticado, semestre?: string): Promise<CitaVista[]> {
+    const gestion = (await this.lecturas.resolverGestion(semestre)).codigo;
+    const asistidas = await this.entrevistas.find({
       where: {
         estado: EstadoCitaEntrevista.ASISTIO,
         ...(usuario.rol === Role.CATOLIDER ? { catoliderId: usuario.id } : {}),
       },
       order: { fechaHoraProgramada: 'DESC' },
     });
-    return this.aVistas(citas, usuario);
+    const { citas, postulantes } = await this.deLaGestion(asistidas, gestion);
+    return this.aVistas(citas, usuario, postulantes);
   }
 
   async detalle(usuario: UsuarioAutenticado, id: number): Promise<DetalleEntrevista> {
@@ -334,6 +448,118 @@ export class EntrevistasService {
 
   // ===================== Auxiliares =====================
 
+  /** Gestión que corresponde: la de su postulación para el Postulante; la del Sidebar para el personal. */
+  private async gestionDelUsuario(usuario: UsuarioAutenticado, semestre?: string): Promise<string> {
+    if (usuario.rol === Role.POSTULANTE) {
+      const postulacion = await this.lecturas.obtenerPostulacionActivaDeUsuario(usuario.id);
+      if (postulacion) return postulacion.gestion;
+    }
+    return (await this.lecturas.resolverGestion(semestre)).codigo;
+  }
+
+  private async postulanteParaAgendar(
+    usuario: UsuarioAutenticado,
+    dto: AgendarEntrevistaDto,
+    semestre?: string,
+  ): Promise<PostulanteResumen> {
+    if (esPersonal(usuario)) {
+      if (dto.postulacionId === undefined) {
+        throw new BadRequestException('Indica la postulación a la que se asigna la entrevista');
+      }
+      const postulante = await this.lecturas.obtenerPostulante(dto.postulacionId);
+      if (postulante.estadoPostulacion !== ESTADO_POSTULACION_HABILITADA) {
+        throw new BadRequestException('La postulación todavía no está habilitada para la entrevista');
+      }
+      const gestion = (await this.lecturas.resolverGestion(semestre)).codigo;
+      if (postulante.gestion !== gestion) {
+        throw new BadRequestException(`La postulación no pertenece a la gestión ${gestion}`);
+      }
+      return postulante;
+    }
+    if (dto.postulacionId !== undefined || dto.catoliderId !== undefined) {
+      throw new ForbiddenException('Solo el personal puede elegir postulación o entrevistador');
+    }
+    const postulacion = await this.lecturas.obtenerPostulacionActivaDeUsuario(usuario.id);
+    if (!postulacion) {
+      throw new NotFoundException('No tienes una postulación registrada en la gestión activa');
+    }
+    if (postulacion.estadoPostulacion !== ESTADO_POSTULACION_HABILITADA) {
+      throw new BadRequestException('Tu postulación todavía no está habilitada para la entrevista');
+    }
+    return postulacion;
+  }
+
+  /** Separa las citas de la gestión indicada (la gestión de una cita es la de su postulación). */
+  private async deLaGestion(
+    citas: EntrevistaEntity[],
+    gestion: string,
+  ): Promise<{ citas: EntrevistaEntity[]; postulantes: Map<number, PostulanteResumen> }> {
+    const postulantes = await this.lecturas.obtenerPostulantes([...new Set(citas.map((c) => c.postulacionId))]);
+    return {
+      citas: citas.filter((c) => postulantes.get(c.postulacionId)?.gestion === gestion),
+      postulantes,
+    };
+  }
+
+  private async nombresEntrevistadores(
+    citas: EntrevistaEntity[],
+    catolideres: CatoliderActivo[],
+  ): Promise<Map<number, string>> {
+    const nombres = new Map(catolideres.map((c) => [c.userId, c.nombreCompleto]));
+    const faltantes = [
+      ...new Set(citas.map((c) => c.catoliderId).filter((v): v is number => v !== null && !nombres.has(v))),
+    ];
+    if (faltantes.length > 0) {
+      (await this.lecturas.obtenerNombresUsuarios(faltantes)).forEach((nombre, id) => nombres.set(id, nombre));
+    }
+    return nombres;
+  }
+
+  private avisosDeCita(
+    cita: EntrevistaEntity,
+    postulante: PostulanteResumen,
+    tipo: 'CITA_AGENDADA' | 'CITA_REPROGRAMADA',
+  ): NotificacionCita[] {
+    const zona = obtenerAgendaConfig().zonaHoraria;
+    const fecha = fechaLocal(cita.fechaHoraProgramada, zona);
+    const cuando = `${fecha} a las ${horaLocal(cita.fechaHoraProgramada, zona)}`;
+    const titulo = tipo === 'CITA_AGENDADA' ? 'Entrevista agendada' : 'Entrevista reprogramada';
+    const avisos: NotificacionCita[] = [
+      {
+        destinatarioId: postulante.userId,
+        titulo,
+        mensaje: `Tu entrevista presencial quedó para el ${cuando}.`,
+        tipo,
+        enlace: '/entrevistas',
+        gestion: postulante.gestion,
+      },
+    ];
+    if (cita.catoliderId !== null) {
+      avisos.push({
+        destinatarioId: cita.catoliderId,
+        titulo,
+        mensaje: `Entrevistarás a ${postulante.nombreCompleto} el ${cuando}.`,
+        tipo,
+        enlace: `/entrevistas?fecha=${fecha}`,
+        gestion: postulante.gestion,
+      });
+    }
+    return avisos;
+  }
+
+  /** Un aviso que falla no revierte la cita: se registra y se continúa. */
+  private async avisar(avisos: NotificacionCita[]): Promise<void> {
+    for (const aviso of avisos) {
+      try {
+        await this.notificador.notificar(aviso);
+      } catch (error) {
+        this.logger.warn(
+          `No se pudo enviar el aviso ${aviso.tipo} al usuario ${aviso.destinatarioId}: ${(error as Error)?.message ?? error}`,
+        );
+      }
+    }
+  }
+
   private async buscar(id: number): Promise<EntrevistaEntity> {
     const entrevista = await this.entrevistas.findOne({ where: { id } });
     if (!entrevista) {
@@ -379,8 +605,39 @@ export class EntrevistasService {
     ]);
   }
 
+  private async ocupadosEnFranja(
+    manager: EntityManager,
+    fechaHora: Date,
+    excluirEntrevistaId: number | null,
+  ): Promise<Set<number | null>> {
+    const excluir = excluirEntrevistaId !== null ? { id: Not(excluirEntrevistaId) } : {};
+    const enFranja = await manager.find(EntrevistaEntity, {
+      where: { fechaHoraProgramada: fechaHora, estado: In(ESTADOS_QUE_OCUPAN_FRANJA), ...excluir },
+    });
+    return new Set(enFranja.map((e) => e.catoliderId));
+  }
+
+  /** Entrevistador elegido por el personal: debe estar activo en la gestión y libre en la franja. */
+  private async validarCatoliderLibre(
+    manager: EntityManager,
+    fechaHora: Date,
+    catoliderId: number,
+    excluirEntrevistaId: number | null,
+    gestion: string,
+  ): Promise<number> {
+    const catolideres = await this.lecturas.listarCatoliderActivos(gestion);
+    if (!catolideres.some((c) => c.userId === catoliderId)) {
+      throw new BadRequestException('El entrevistador elegido no está activo en la gestión');
+    }
+    const ocupados = await this.ocupadosEnFranja(manager, fechaHora, excluirEntrevistaId);
+    if (ocupados.has(catoliderId)) {
+      throw new ConflictException('El entrevistador elegido ya tiene una cita en esa franja');
+    }
+    return catoliderId;
+  }
+
   /**
-   * Asigna un Catolíder activo del semestre libre en esa franja:
+   * Asigna un entrevistador activo de la gestión libre en esa franja:
    * conserva el preferido si está libre; si no, el que tenga menos citas ese día.
    */
   private async elegirCatolider(
@@ -388,16 +645,13 @@ export class EntrevistasService {
     fechaHora: Date,
     preferidoId: number | null,
     excluirEntrevistaId: number | null,
+    gestion: string,
   ): Promise<number> {
-    const catolideres = await this.lecturas.listarCatoliderActivos();
+    const catolideres = await this.lecturas.listarCatoliderActivos(gestion);
     if (catolideres.length === 0) {
-      throw new ConflictException('No hay Catolíderes activos para atender entrevistas este semestre');
+      throw new ConflictException('No hay Catolíderes activos para atender entrevistas en esta gestión');
     }
-    const excluir = excluirEntrevistaId !== null ? { id: Not(excluirEntrevistaId) } : {};
-    const enFranja = await manager.find(EntrevistaEntity, {
-      where: { fechaHoraProgramada: fechaHora, estado: In(ESTADOS_QUE_OCUPAN_FRANJA), ...excluir },
-    });
-    const ocupados = new Set(enFranja.map((e) => e.catoliderId));
+    const ocupados = await this.ocupadosEnFranja(manager, fechaHora, excluirEntrevistaId);
     const libres = catolideres.filter((c) => !ocupados.has(c.userId));
     if (libres.length === 0) {
       throw new ConflictException('La franja elegida ya no tiene cupo. Elige otra.');
@@ -408,6 +662,7 @@ export class EntrevistasService {
 
     const zona = obtenerAgendaConfig().zonaHoraria;
     const { desde, hasta } = rangoDelDia(fechaLocal(fechaHora, zona), zona);
+    const excluir = excluirEntrevistaId !== null ? { id: Not(excluirEntrevistaId) } : {};
     const delDia = await manager.find(EntrevistaEntity, {
       where: {
         fechaHoraProgramada: Between(desde, new Date(hasta.getTime() - 1)),
@@ -423,9 +678,13 @@ export class EntrevistasService {
     return libres[0].userId;
   }
 
-  private async aVistas(citas: EntrevistaEntity[], usuario: UsuarioAutenticado): Promise<CitaVista[]> {
+  private async aVistas(
+    citas: EntrevistaEntity[],
+    usuario: UsuarioAutenticado,
+    postulantesConocidos?: Map<number, PostulanteResumen>,
+  ): Promise<CitaVista[]> {
     const [postulantes, nombres] = await Promise.all([
-      this.lecturas.obtenerPostulantes(citas.map((c) => c.postulacionId)),
+      postulantesConocidos ?? this.lecturas.obtenerPostulantes(citas.map((c) => c.postulacionId)),
       this.lecturas.obtenerNombresUsuarios(
         citas.map((c) => c.catoliderId).filter((v): v is number => v !== null),
       ),

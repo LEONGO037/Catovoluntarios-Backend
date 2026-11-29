@@ -21,6 +21,7 @@ import {
   DisponibilidadQueryDto,
   ReprogramarEntrevistaDto,
 } from './dtos/agenda.dto';
+import { GestionQueryDto } from './dtos/gestion.dto';
 import { RegistrarFichaEntrevistaDto } from './dtos/ficha-entrevista.dto';
 import { EntrevistasService } from './entrevistas.service';
 import {
@@ -29,10 +30,11 @@ import {
   DetalleEntrevista,
   DisponibilidadSemanal,
   MiEntrevista,
+  PostulanteAsignable,
 } from './types/respuestas.types';
 import type { UsuarioAutenticado } from './types/usuario-autenticado';
 
-/** M03 — P-07 (agenda) y P-08 (ficha de entrevista). */
+/** M03 — P-07 (agenda) y P-08 (ficha de entrevista). `?semestre=` = gestión del Sidebar. */
 @Controller('entrevistas')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class EntrevistasController {
@@ -40,8 +42,17 @@ export class EntrevistasController {
 
   @Get('disponibilidad')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.POSTULANTE)
-  disponibilidad(@Query() query: DisponibilidadQueryDto): Promise<DisponibilidadSemanal> {
-    return this.entrevistasService.disponibilidad(query.semana);
+  disponibilidad(
+    @CurrentUser() usuario: UsuarioAutenticado,
+    @Query() query: DisponibilidadQueryDto,
+  ): Promise<DisponibilidadSemanal> {
+    return this.entrevistasService.disponibilidad(usuario, query.semana, query.semestre);
+  }
+
+  @Get('postulantes-asignables')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  postulantesAsignables(@Query() query: GestionQueryDto): Promise<PostulanteAsignable[]> {
+    return this.entrevistasService.postulantesAsignables(query.semestre);
   }
 
   @Post('agendar')
@@ -49,8 +60,9 @@ export class EntrevistasController {
   agendar(
     @CurrentUser() usuario: UsuarioAutenticado,
     @Body() dto: AgendarEntrevistaDto,
+    @Query() query: GestionQueryDto,
   ): Promise<CitaVista> {
-    return this.entrevistasService.agendar(usuario, dto);
+    return this.entrevistasService.agendar(usuario, dto, query.semestre);
   }
 
   @Get('mi-entrevista')
@@ -61,8 +73,11 @@ export class EntrevistasController {
 
   @Get('fichas')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
-  listarFichas(@CurrentUser() usuario: UsuarioAutenticado): Promise<CitaVista[]> {
-    return this.entrevistasService.listarFichas(usuario);
+  listarFichas(
+    @CurrentUser() usuario: UsuarioAutenticado,
+    @Query() query: GestionQueryDto,
+  ): Promise<CitaVista[]> {
+    return this.entrevistasService.listarFichas(usuario, query.semestre);
   }
 
   @Get()
@@ -71,7 +86,7 @@ export class EntrevistasController {
     @CurrentUser() usuario: UsuarioAutenticado,
     @Query() query: CitasDelDiaQueryDto,
   ): Promise<CitasDelDia> {
-    return this.entrevistasService.citasDelDia(usuario, query.fecha);
+    return this.entrevistasService.citasDelDia(usuario, query.fecha, query.semestre);
   }
 
   @Get(':id')

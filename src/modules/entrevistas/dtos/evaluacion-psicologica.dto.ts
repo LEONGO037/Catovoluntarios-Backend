@@ -12,6 +12,7 @@ import {
   Min,
 } from 'class-validator';
 import { DictamenPsicologico, PoblacionSugerida } from '../enums/entrevistas.enums';
+import { GestionQueryDto } from './gestion.dto';
 
 /**
  * Los datos llegan como multipart/form-data (junto con el PDF), por eso todos
@@ -107,7 +108,7 @@ export class ActualizarEvaluacionPsicologicaDto extends CamposEvaluacionDto {
   poblacionesSugeridas?: PoblacionSugerida[];
 }
 
-export class FiltroEvaluacionesDto {
+export class FiltroEvaluacionesDto extends GestionQueryDto {
   @IsOptional()
   @IsEnum(PoblacionSugerida, { message: 'Población sugerida no válida' })
   poblacion?: PoblacionSugerida;
