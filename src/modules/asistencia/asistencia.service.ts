@@ -47,9 +47,13 @@ export const ESTADOS_VALIDADOS = [
 
 const MAX_HORAS_JORNADA = 12;
 
-export function nombreCompleto(u?: Pick<UserEntity, 'nombres' | 'primerApellido' | 'segundoApellido'> | null): string {
+export function nombreCompleto(
+  u?: Pick<UserEntity, 'nombres' | 'primerApellido' | 'segundoApellido'> | null,
+): string {
   if (!u) return '';
-  return [u.nombres, u.primerApellido, u.segundoApellido].filter(Boolean).join(' ');
+  return [u.nombres, u.primerApellido, u.segundoApellido]
+    .filter(Boolean)
+    .join(' ');
 }
 
 @Injectable()
@@ -75,49 +79,107 @@ export class AsistenciaService {
   // Consultas compartidas
   // ---------------------------------------------------------------------------
 
-  async asignacionActiva(userId: number): Promise<AsignacionUbicacionEntity | null> {
+  async asignacionActiva(
+    userId: number,
+  ): Promise<AsignacionUbicacionEntity | null> {
     return this.asignaciones.findOne({
-      where: { idUsuario: userId, estado: EstadoAsignacion.ACTIVO, activo: true },
+      where: {
+        idUsuario: userId,
+        estado: EstadoAsignacion.ACTIVO,
+        activo: true,
+      },
       relations: { proyecto: true },
       order: { createdAt: 'DESC' },
     });
   }
 
-  async mesConciliado(proyectoId: number, mes: number, anio: number): Promise<ConciliacionMensualEntity | null> {
+  async mesConciliado(
+    proyectoId: number,
+    mes: number,
+    anio: number,
+  ): Promise<ConciliacionMensualEntity | null> {
     return this.conciliaciones.findOne({ where: { proyectoId, mes, anio } });
   }
 
-  /** Admin ve todos los proyectos; un Catolíder solo los que lidera (titular o aprendiz). */
-  async assertAccesoProyecto(user: RequestUser, proyectoId: number): Promise<ProyectoReceptorEntity> {
-    const proyecto = await this.proyectos.findOne({ where: { id: proyectoId } });
-    if (!proyecto) throw new NotFoundException('Proyecto receptor no encontrado');
-    if (user.rol === Role.ADMIN_PASTORAL) return proyecto;
+  /** Proyecto vinculado a la cuenta (Catolíder o Encargado del Proyecto Receptor). */
+  async proyectoVinculado(userId: number): Promise<number | null> {
+    const usuario = await this.usuarios.findOne({
+      where: { id: userId },
+      select: { id: true, proyectoReceptorAsignadoId: true },
+    });
+    return usuario?.proyectoReceptorAsignadoId ?? null;
+  }
+
+  /**
+   * Admin ve todos los proyectos. Un Catolíder solo los que lidera (titular, aprendiz o el que
+   * Pastoral le asignó). Un Encargado de Proyecto Receptor solo el de su institución.
+   */
+  async assertAccesoProyecto(
+    user: RequestUser,
+    proyectoId: number,
+  ): Promise<ProyectoReceptorEntity> {
+    const proyecto = await this.proyectos.findOne({
+      where: { id: proyectoId },
+    });
+    if (!proyecto)
+      throw new NotFoundException('Proyecto receptor no encontrado');
+    if ((user.rol as Role) === Role.ADMIN_PASTORAL) return proyecto;
+
+    const vinculado = await this.proyectoVinculado(user.id);
+    if (
+      (user.rol as Role) === Role.ENCARGADO_RECEPTOR ||
+      (user.rol as Role) === Role.SUPERVISOR_CENTRO
+    ) {
+      if (vinculado !== proyectoId) {
+        throw new ForbiddenException(
+          'Solo puedes consultar la asistencia de tu proyecto receptor',
+        );
+      }
+      return proyecto;
+    }
+
     const lidera =
-      proyecto.catolider_titular_id === user.id || proyecto.catolider_aprendiz_id === user.id;
+      proyecto.catolider_titular_id === user.id ||
+      proyecto.catolider_aprendiz_id === user.id ||
+      vinculado === proyectoId;
     if (!lidera) {
-      throw new ForbiddenException('Solo puedes revisar las asistencias de los proyectos que lideras');
+      throw new ForbiddenException(
+        'Solo puedes revisar las asistencias de los proyectos que lideras',
+      );
     }
     return proyecto;
   }
 
   async proyectosVisibles(user: RequestUser) {
-    const qb = this.proyectos.createQueryBuilder('p').orderBy('p.nombre_proyecto', 'ASC');
-    if (user.rol !== Role.ADMIN_PASTORAL) {
-      qb.where('p.catolider_titular_id = :id OR p.catolider_aprendiz_id = :id', { id: user.id });
+    const qb = this.proyectos
+      .createQueryBuilder('p')
+      .orderBy('p.nombre_proyecto', 'ASC');
+    if ((user.rol as Role) !== Role.ADMIN_PASTORAL) {
+      const vinculado = (await this.proyectoVinculado(user.id)) ?? 0;
+      qb.where(
+        'p.catolider_titular_id = :id OR p.catolider_aprendiz_id = :id OR p.id = :vinculado',
+        {
+          id: user.id,
+          vinculado,
+        },
+      );
     }
     const lista = await qb.getMany();
     if (lista.length === 0) return [];
 
-    const pendientes: { id_proyecto: number; total: string }[] = await this.registros
-      .createQueryBuilder('r')
-      .innerJoin('r.asignacion', 'a')
-      .select('a.idProyecto', 'id_proyecto')
-      .addSelect('COUNT(*)', 'total')
-      .where('a.idProyecto IN (:...ids)', { ids: lista.map((p) => p.id) })
-      .andWhere('r.estadoAprobacion = :e', { e: EstadoAsistencia.REGISTRADO })
-      .groupBy('a.idProyecto')
-      .getRawMany();
-    const porProyecto = new Map(pendientes.map((p) => [Number(p.id_proyecto), Number(p.total)]));
+    const pendientes: { id_proyecto: number; total: string }[] =
+      await this.registros
+        .createQueryBuilder('r')
+        .innerJoin('r.asignacion', 'a')
+        .select('a.idProyecto', 'id_proyecto')
+        .addSelect('COUNT(*)', 'total')
+        .where('a.idProyecto IN (:...ids)', { ids: lista.map((p) => p.id) })
+        .andWhere('r.estadoAprobacion = :e', { e: EstadoAsistencia.REGISTRADO })
+        .groupBy('a.idProyecto')
+        .getRawMany();
+    const porProyecto = new Map(
+      pendientes.map((p) => [Number(p.id_proyecto), Number(p.total)]),
+    );
 
     return lista.map((p) => ({
       id: p.id,
@@ -135,7 +197,9 @@ export class AsistenciaService {
   async marcar(user: RequestUser, dto: MarcarAsistenciaDto) {
     const asignacion = await this.asignacionActiva(user.id);
     if (!asignacion) {
-      throw new NotFoundException('Aún no tienes un proyecto receptor asignado. Consulta con Pastoral UCB.');
+      throw new NotFoundException(
+        'Aún no tienes un proyecto receptor asignado. Consulta con Pastoral UCB.',
+      );
     }
     // RF-07: sin póliza validada e inducción completada no se registran horas en campo.
     if (!asignacion.habilitadoCampo) {
@@ -145,19 +209,27 @@ export class AsistenciaService {
     }
 
     if (dto.fecha > fechaLocalISO()) {
-      throw new BadRequestException('No puedes registrar una jornada con fecha futura.');
+      throw new BadRequestException(
+        'No puedes registrar una jornada con fecha futura.',
+      );
     }
     const horas = calcularHoras(dto.horaIngreso, dto.horaSalida);
     if (horas === null) {
-      throw new BadRequestException('La hora de salida debe ser posterior a la hora de ingreso.');
+      throw new BadRequestException(
+        'La hora de salida debe ser posterior a la hora de ingreso.',
+      );
     }
     if (horas > MAX_HORAS_JORNADA) {
-      throw new BadRequestException(`Una jornada no puede superar las ${MAX_HORAS_JORNADA} horas.`);
+      throw new BadRequestException(
+        `Una jornada no puede superar las ${MAX_HORAS_JORNADA} horas.`,
+      );
     }
 
     const [anio, mes] = dto.fecha.split('-').map((n) => parseInt(n, 10));
     if (await this.mesConciliado(asignacion.idProyecto, mes, anio)) {
-      throw new ForbiddenException('Ese mes ya fue conciliado por Pastoral y no admite nuevos registros (RNF-06).');
+      throw new ForbiddenException(
+        'Ese mes ya fue conciliado por Pastoral y no admite nuevos registros (RNF-06).',
+      );
     }
 
     const tipo =
@@ -174,7 +246,9 @@ export class AsistenciaService {
         },
       });
       if (duplicado) {
-        throw new ConflictException('Ya registraste una jornada presencial en esa fecha.');
+        throw new ConflictException(
+          'Ya registraste una jornada presencial en esa fecha.',
+        );
       }
     }
 
@@ -192,10 +266,18 @@ export class AsistenciaService {
       registradoPorId: user.id,
     });
     const guardado = await this.registros.save(registro);
-    return { message: 'Jornada registrada. Tu Catolíder la revisará esta semana.', registro: this.vista(guardado) };
+    return {
+      message: 'Jornada registrada. Tu Catolíder la revisará esta semana.',
+      registro: this.vista(guardado),
+    };
   }
 
-  async misRegistros(userId: number, mes?: number, anio?: number) {
+  async misRegistros(
+    userId: number,
+    mes?: number,
+    anio?: number,
+    semestre?: string,
+  ) {
     const qb = this.registros
       .createQueryBuilder('r')
       .innerJoinAndSelect('r.asignacion', 'a')
@@ -208,6 +290,7 @@ export class AsistenciaService {
       const { desde, hasta } = rangoMes(mes, anio);
       qb.andWhere('r.fecha BETWEEN :desde AND :hasta', { desde, hasta });
     }
+    if (semestre) qb.andWhere('a.semestre = :semestre', { semestre });
     const lista = await qb.getMany();
     return lista.map((r) => this.vista(r));
   }
@@ -216,23 +299,33 @@ export class AsistenciaService {
   // P-16: revisión del Catolíder
   // ---------------------------------------------------------------------------
 
-  async registrosProyecto(user: RequestUser, proyectoId: number, mes: number, anio: number) {
+  async registrosProyecto(
+    user: RequestUser,
+    proyectoId: number,
+    mes: number,
+    anio: number,
+    semestre?: string,
+  ) {
     const proyecto = await this.assertAccesoProyecto(user, proyectoId);
     const { desde, hasta } = rangoMes(mes, anio);
 
-    const registros = await this.registros
+    const qbRegistros = this.registros
       .createQueryBuilder('r')
       .innerJoinAndSelect('r.asignacion', 'a')
       .leftJoinAndSelect('a.usuario', 'u')
       .leftJoinAndSelect('r.actividadEmergente', 'e')
       .where('a.idProyecto = :proyectoId', { proyectoId })
-      .andWhere('r.fecha BETWEEN :desde AND :hasta', { desde, hasta })
+      .andWhere('r.fecha BETWEEN :desde AND :hasta', { desde, hasta });
+    if (semestre) qbRegistros.andWhere('a.semestre = :semestre', { semestre });
+    const registros = await qbRegistros
       .orderBy('r.fecha', 'DESC')
       .addOrderBy('r.horaIngreso', 'DESC')
       .getMany();
 
     const asignaciones = await this.asignaciones.find({
-      where: { idProyecto: proyectoId, estado: EstadoAsignacion.ACTIVO },
+      where: semestre
+        ? { idProyecto: proyectoId, estado: EstadoAsignacion.ACTIVO, semestre }
+        : { idProyecto: proyectoId, estado: EstadoAsignacion.ACTIVO },
       relations: { usuario: true },
     });
 
@@ -245,7 +338,9 @@ export class AsistenciaService {
         .select('r.idAsignacion', 'id')
         .addSelect('COALESCE(SUM(r.horasCalculadas), 0)', 'horas')
         .where('r.idAsignacion IN (:...ids)', { ids })
-        .andWhere('r.estadoAprobacion IN (:...estados)', { estados: ESTADOS_QUE_SUMAN })
+        .andWhere('r.estadoAprobacion IN (:...estados)', {
+          estados: ESTADOS_QUE_SUMAN,
+        })
         .groupBy('r.idAsignacion')
         .getRawMany();
       filas.forEach((f) => horasSemestre.set(Number(f.id), Number(f.horas)));
@@ -253,7 +348,9 @@ export class AsistenciaService {
 
     const voluntarios = asignaciones.map((a) => {
       const propios = registros.filter(
-        (r) => r.idAsignacion === a.id && ESTADOS_QUE_SUMAN.includes(r.estadoAprobacion),
+        (r) =>
+          r.idAsignacion === a.id &&
+          ESTADOS_QUE_SUMAN.includes(r.estadoAprobacion),
       );
       return {
         asignacionId: a.id,
@@ -263,13 +360,21 @@ export class AsistenciaService {
         celular: a.usuario?.telefono ?? '',
         carrera: a.usuario?.carrera ?? '',
         habilitadoCampo: a.habilitadoCampo,
-        horasMes: this.redondear(propios.reduce((s, r) => s + Number(r.horasCalculadas), 0)),
+        horasMes: this.redondear(
+          propios.reduce((s, r) => s + Number(r.horasCalculadas), 0),
+        ),
         diasPresencialesMes: new Set(
-          propios.filter((r) => r.tipoActividad === TipoActividadAsistencia.PRESENCIAL).map((r) => r.fecha),
+          propios
+            .filter(
+              (r) => r.tipoActividad === TipoActividadAsistencia.PRESENCIAL,
+            )
+            .map((r) => r.fecha),
         ).size,
         horasSemestre: this.redondear(horasSemestre.get(a.id) ?? 0),
         pendientes: registros.filter(
-          (r) => r.idAsignacion === a.id && r.estadoAprobacion === EstadoAsistencia.REGISTRADO,
+          (r) =>
+            r.idAsignacion === a.id &&
+            r.estadoAprobacion === EstadoAsistencia.REGISTRADO,
         ).length,
       };
     });
@@ -278,7 +383,9 @@ export class AsistenciaService {
     const sumar = (filtro: (r: RegistroAsistenciaEntity) => boolean) =>
       this.redondear(
         registros
-          .filter((r) => ESTADOS_QUE_SUMAN.includes(r.estadoAprobacion) && filtro(r))
+          .filter(
+            (r) => ESTADOS_QUE_SUMAN.includes(r.estadoAprobacion) && filtro(r),
+          )
           .reduce((s, r) => s + Number(r.horasCalculadas), 0),
       );
 
@@ -302,11 +409,21 @@ export class AsistenciaService {
         : null,
       kpis: {
         totalRegistros: registros.length,
-        pendientes: registros.filter((r) => r.estadoAprobacion === EstadoAsistencia.REGISTRADO).length,
-        aprobados: registros.filter((r) => ESTADOS_VALIDADOS.includes(r.estadoAprobacion)).length,
-        observados: registros.filter((r) => r.estadoAprobacion === EstadoAsistencia.OBSERVADO_CATOLIDER).length,
-        horasPresenciales: sumar((r) => r.tipoActividad === TipoActividadAsistencia.PRESENCIAL),
-        horasNoPresenciales: sumar((r) => r.tipoActividad !== TipoActividadAsistencia.PRESENCIAL),
+        pendientes: registros.filter(
+          (r) => r.estadoAprobacion === EstadoAsistencia.REGISTRADO,
+        ).length,
+        aprobados: registros.filter((r) =>
+          ESTADOS_VALIDADOS.includes(r.estadoAprobacion),
+        ).length,
+        observados: registros.filter(
+          (r) => r.estadoAprobacion === EstadoAsistencia.OBSERVADO_CATOLIDER,
+        ).length,
+        horasPresenciales: sumar(
+          (r) => r.tipoActividad === TipoActividadAsistencia.PRESENCIAL,
+        ),
+        horasNoPresenciales: sumar(
+          (r) => r.tipoActividad !== TipoActividadAsistencia.PRESENCIAL,
+        ),
       },
       voluntarios,
       registros: registros.map((r) => ({
@@ -315,52 +432,130 @@ export class AsistenciaService {
           id: r.asignacion?.idUsuario,
           nombre: nombreCompleto(r.asignacion?.usuario),
           ci: r.asignacion?.usuario?.ci ?? '',
+          carrera: r.asignacion?.usuario?.carrera ?? '',
+        },
+      })),
+    };
+  }
+
+  /**
+   * Vista de solo lectura para el Encargado del Proyecto Receptor: la asistencia de los
+   * Catovoluntarios de SU proyecto, sin CI ni celular (menor privilegio).
+   */
+  async asistenciaReceptor(
+    user: RequestUser,
+    mes: number,
+    anio: number,
+    semestre?: string,
+  ) {
+    const proyectoId = await this.proyectoVinculado(user.id);
+    if (!proyectoId) {
+      throw new ForbiddenException(
+        'Tu cuenta no tiene un proyecto receptor vinculado. Contacta a Pastoral UCB.',
+      );
+    }
+    const data = await this.registrosProyecto(
+      user,
+      proyectoId,
+      mes,
+      anio,
+      semestre,
+    );
+    return {
+      ...data,
+      soloLectura: true,
+      voluntarios: data.voluntarios.map((v) => ({
+        asignacionId: v.asignacionId,
+        usuarioId: v.usuarioId,
+        nombre: v.nombre,
+        carrera: v.carrera,
+        habilitadoCampo: v.habilitadoCampo,
+        horasMes: v.horasMes,
+        diasPresencialesMes: v.diasPresencialesMes,
+        horasSemestre: v.horasSemestre,
+        pendientes: v.pendientes,
+      })),
+      registros: data.registros.map((r) => ({
+        ...r,
+        voluntario: {
+          id: r.voluntario.id,
+          nombre: r.voluntario.nombre,
+          carrera: r.voluntario.carrera,
         },
       })),
     };
   }
 
   async aprobar(user: RequestUser, id: number, dto: AprobarAsistenciaDto) {
-    const registro = await this.registros.findOne({ where: { id }, relations: { asignacion: true } });
-    if (!registro) throw new NotFoundException('Registro de asistencia no encontrado');
+    const registro = await this.registros.findOne({
+      where: { id },
+      relations: { asignacion: true },
+    });
+    if (!registro)
+      throw new NotFoundException('Registro de asistencia no encontrado');
     await this.assertAccesoProyecto(user, registro.asignacion.idProyecto);
 
-    if (registro.asignacion.idUsuario === user.id && user.rol !== Role.ADMIN_PASTORAL) {
+    if (
+      registro.asignacion.idUsuario === user.id &&
+      (user.rol as Role) !== Role.ADMIN_PASTORAL
+    ) {
       throw new ForbiddenException('No puedes aprobar tus propias jornadas.');
     }
     if (registro.estadoAprobacion === EstadoAsistencia.CONCILIADO_PASTORAL) {
-      throw new ForbiddenException('Este registro ya fue conciliado por Pastoral y es inmutable (RNF-06).');
+      throw new ForbiddenException(
+        'Este registro ya fue conciliado por Pastoral y es inmutable (RNF-06).',
+      );
     }
 
     registro.estadoAprobacion = dto.aprobado
       ? EstadoAsistencia.APROBADO_CATOLIDER
       : EstadoAsistencia.OBSERVADO_CATOLIDER;
-    registro.observacionesAprobacion = dto.aprobado ? (dto.observaciones?.trim() || null) : dto.observaciones!.trim();
+    registro.observacionesAprobacion = dto.aprobado
+      ? dto.observaciones?.trim() || null
+      : dto.observaciones!.trim();
     registro.aprobadoPorCatoliderId = user.id;
     registro.fechaAprobacion = new Date();
     const guardado = await this.registros.save(registro);
-    return { message: dto.aprobado ? 'Registro aprobado' : 'Registro observado', registro: this.vista(guardado) };
+    return {
+      message: dto.aprobado ? 'Registro aprobado' : 'Registro observado',
+      registro: this.vista(guardado),
+    };
   }
 
   // ---------------------------------------------------------------------------
   // P-16: conciliación mensual (Pastoral) — genera las liquidaciones de P-17
   // ---------------------------------------------------------------------------
 
-  async conciliar(admin: RequestUser, dto: ConciliarMesDto, archivo?: Express.Multer.File) {
-    const proyecto = await this.proyectos.findOne({ where: { id: dto.proyectoId } });
-    if (!proyecto) throw new NotFoundException('Proyecto receptor no encontrado');
+  async conciliar(
+    admin: RequestUser,
+    dto: ConciliarMesDto,
+    archivo?: Express.Multer.File,
+  ) {
+    const proyecto = await this.proyectos.findOne({
+      where: { id: dto.proyectoId },
+    });
+    if (!proyecto)
+      throw new NotFoundException('Proyecto receptor no encontrado');
     if (await this.mesConciliado(dto.proyectoId, dto.mes, dto.anio)) {
-      throw new ConflictException('Ese mes ya fue conciliado para este proyecto.');
+      throw new ConflictException(
+        'Ese mes ya fue conciliado para este proyecto.',
+      );
     }
 
     const { desde, hasta } = rangoMes(dto.mes, dto.anio);
-    const asignacionesProyecto = await this.asignaciones.find({ where: { idProyecto: dto.proyectoId } });
+    const asignacionesProyecto = await this.asignaciones.find({
+      where: { idProyecto: dto.proyectoId },
+    });
     const ids = asignacionesProyecto.map((a) => a.id);
     const registros = ids.length
-      ? await this.registros.find({ where: { idAsignacion: In(ids), fecha: Between(desde, hasta) } })
+      ? await this.registros.find({
+          where: { idAsignacion: In(ids), fecha: Between(desde, hasta) },
+        })
       : [];
 
-    const sinRevisar = registros.filter((r) => r.estadoAprobacion === EstadoAsistencia.REGISTRADO).length;
+    const sinRevisar = registros.filter(
+      (r) => r.estadoAprobacion === EstadoAsistencia.REGISTRADO,
+    ).length;
     if (sinRevisar > 0) {
       throw new BadRequestException(
         `Hay ${sinRevisar} registro(s) sin revisar por el Catolíder. Deben aprobarse u observarse antes de conciliar.`,
@@ -368,7 +563,9 @@ export class AsistenciaService {
     }
 
     const tarifa = Number(proyecto.monto_pasaje_por_dia);
-    const aprobados = registros.filter((r) => r.estadoAprobacion === EstadoAsistencia.APROBADO_CATOLIDER);
+    const aprobados = registros.filter(
+      (r) => r.estadoAprobacion === EstadoAsistencia.APROBADO_CATOLIDER,
+    );
 
     let reporteUrl: string | null = null;
     if (archivo) {
@@ -387,6 +584,10 @@ export class AsistenciaService {
           observaciones: dto.observaciones?.trim() || null,
           conciliadoPor: admin.id,
           fechaConciliacion: new Date(),
+          // Se recalculan al final de la transacción; el script SQL no define DEFAULT para estas columnas.
+          totalVoluntariosReportados: 0,
+          totalDiasAsistidos: 0,
+          montoTotalPasajes: 0,
         }),
       );
 
@@ -394,9 +595,13 @@ export class AsistenciaService {
       let totalMonto = 0;
       let voluntarios = 0;
       for (const asignacionId of ids) {
-        const propios = aprobados.filter((r) => r.idAsignacion === asignacionId);
+        const propios = aprobados.filter(
+          (r) => r.idAsignacion === asignacionId,
+        );
         if (propios.length === 0) continue;
-        const dias = new Set(propios.filter((r) => r.generaPasaje).map((r) => r.fecha)).size;
+        const dias = new Set(
+          propios.filter((r) => r.generaPasaje).map((r) => r.fecha),
+        ).size;
         const horasPres = propios
           .filter((r) => r.tipoActividad === TipoActividadAsistencia.PRESENCIAL)
           .reduce((s, r) => s + Number(r.horasCalculadas), 0);
@@ -422,7 +627,10 @@ export class AsistenciaService {
         await manager.update(
           RegistroAsistenciaEntity,
           { id: In(aprobados.map((r) => r.id)) },
-          { estadoAprobacion: EstadoAsistencia.CONCILIADO_PASTORAL, conciliadoEnPlanilla: true },
+          {
+            estadoAprobacion: EstadoAsistencia.CONCILIADO_PASTORAL,
+            conciliadoEnPlanilla: true,
+          },
         );
       }
 
@@ -448,7 +656,9 @@ export class AsistenciaService {
   async crearEmergente(admin: RequestUser, dto: CrearActividadEmergenteDto) {
     const horasRango = calcularHoras(dto.horaInicio, dto.horaFin);
     if (horasRango === null) {
-      throw new BadRequestException('La hora de fin debe ser posterior a la hora de inicio.');
+      throw new BadRequestException(
+        'La hora de fin debe ser posterior a la hora de inicio.',
+      );
     }
     const actividad = this.emergentes.create({
       nombre: dto.nombre.trim(),
@@ -469,9 +679,11 @@ export class AsistenciaService {
 
   async actualizarEmergente(id: number, dto: ActualizarActividadEmergenteDto) {
     const actividad = await this.emergentes.findOne({ where: { id } });
-    if (!actividad) throw new NotFoundException('Actividad emergente no encontrada');
+    if (!actividad)
+      throw new NotFoundException('Actividad emergente no encontrada');
     if (dto.activa !== undefined) actividad.activa = dto.activa;
-    if (dto.generaPasaje !== undefined) actividad.generaPasaje = dto.generaPasaje;
+    if (dto.generaPasaje !== undefined)
+      actividad.generaPasaje = dto.generaPasaje;
     return this.emergentes.save(actividad);
   }
 
@@ -486,10 +698,14 @@ export class AsistenciaService {
       .createQueryBuilder('r')
       .select('r.idActividadEmergente', 'id')
       .addSelect('COUNT(*)', 'total')
-      .where('r.idActividadEmergente IN (:...ids)', { ids: actividades.map((a) => a.id) })
+      .where('r.idActividadEmergente IN (:...ids)', {
+        ids: actividades.map((a) => a.id),
+      })
       .groupBy('r.idActividadEmergente')
       .getRawMany();
-    const participantes = new Map(conteos.map((c) => [Number(c.id), Number(c.total)]));
+    const participantes = new Map(
+      conteos.map((c) => [Number(c.id), Number(c.total)]),
+    );
 
     let propias = new Map<number, EstadoAsistencia>();
     if (userId) {
@@ -499,7 +715,9 @@ export class AsistenciaService {
         .where('a.idUsuario = :userId', { userId })
         .andWhere('r.idActividadEmergente IS NOT NULL')
         .getMany();
-      propias = new Map(mias.map((r) => [Number(r.idActividadEmergente), r.estadoAprobacion]));
+      propias = new Map(
+        mias.map((r) => [Number(r.idActividadEmergente), r.estadoAprobacion]),
+      );
     }
 
     return actividades.map((a) => ({
@@ -521,32 +739,54 @@ export class AsistenciaService {
   }
 
   async participarEmergente(user: RequestUser, actividadId: number) {
-    const actividad = await this.emergentes.findOne({ where: { id: actividadId } });
+    const actividad = await this.emergentes.findOne({
+      where: { id: actividadId },
+    });
     if (!actividad || !actividad.activa) {
-      throw new NotFoundException('La actividad no existe o ya no está habilitada por Pastoral.');
+      throw new NotFoundException(
+        'La actividad no existe o ya no está habilitada por Pastoral.',
+      );
     }
     const asignacion = await this.asignacionActiva(user.id);
     if (!asignacion) {
-      throw new NotFoundException('Necesitas un proyecto receptor asignado para sumar horas.');
+      throw new NotFoundException(
+        'Necesitas un proyecto receptor asignado para sumar horas.',
+      );
     }
     if (!asignacion.habilitadoCampo) {
-      throw new ForbiddenException('Tus horas están bloqueadas hasta que Pastoral valide tu póliza y completes la inducción.');
+      throw new ForbiddenException(
+        'Tus horas están bloqueadas hasta que Pastoral valide tu póliza y completes la inducción.',
+      );
     }
     if (actividad.fecha > fechaLocalISO()) {
-      throw new BadRequestException('Podrás registrar tu participación el día de la actividad o después.');
+      throw new BadRequestException(
+        'Podrás registrar tu participación el día de la actividad o después.',
+      );
     }
     const [anio, mes] = actividad.fecha.split('-').map((n) => parseInt(n, 10));
     if (await this.mesConciliado(asignacion.idProyecto, mes, anio)) {
-      throw new ForbiddenException('El mes de esta actividad ya fue conciliado (RNF-06).');
+      throw new ForbiddenException(
+        'El mes de esta actividad ya fue conciliado (RNF-06).',
+      );
     }
     const ya = await this.registros.findOne({
-      where: { idAsignacion: asignacion.id, idActividadEmergente: actividad.id },
+      where: {
+        idAsignacion: asignacion.id,
+        idActividadEmergente: actividad.id,
+      },
     });
-    if (ya) throw new ConflictException('Ya registraste tu participación en esta actividad.');
+    if (ya)
+      throw new ConflictException(
+        'Ya registraste tu participación en esta actividad.',
+      );
     if (actividad.cupoMaximo) {
-      const inscritos = await this.registros.count({ where: { idActividadEmergente: actividad.id } });
+      const inscritos = await this.registros.count({
+        where: { idActividadEmergente: actividad.id },
+      });
       if (inscritos >= actividad.cupoMaximo) {
-        throw new ConflictException('La actividad ya completó su cupo de participantes.');
+        throw new ConflictException(
+          'La actividad ya completó su cupo de participantes.',
+        );
       }
     }
 
@@ -566,13 +806,19 @@ export class AsistenciaService {
         registradoPorId: user.id,
       }),
     );
-    return { message: `¡Gracias por sumarte! Se registraron ${Number(actividad.horasOtorgadas)} h.`, registro: this.vista(registro) };
+    return {
+      message: `¡Gracias por sumarte! Se registraron ${Number(actividad.horasOtorgadas)} h.`,
+      registro: this.vista(registro),
+    };
   }
 
   // ---------------------------------------------------------------------------
 
   private async semestreVigente(): Promise<string> {
-    const ultima = await this.asignaciones.findOne({ where: {}, order: { createdAt: 'DESC' } });
+    const ultima = await this.asignaciones.findOne({
+      where: {},
+      order: { createdAt: 'DESC' },
+    });
     return ultima?.semestre ?? '2/2026';
   }
 
@@ -592,7 +838,9 @@ export class AsistenciaService {
       tareas: r.tareasRealizadas ?? '',
       tipoActividad: r.tipoActividad,
       generaPasaje: r.generaPasaje,
-      actividadEmergente: r.actividadEmergente ? { id: r.actividadEmergente.id, nombre: r.actividadEmergente.nombre } : null,
+      actividadEmergente: r.actividadEmergente
+        ? { id: r.actividadEmergente.id, nombre: r.actividadEmergente.nombre }
+        : null,
       estado: r.estadoAprobacion,
       observaciones: r.observacionesAprobacion ?? null,
       fechaAprobacion: r.fechaAprobacion ?? null,

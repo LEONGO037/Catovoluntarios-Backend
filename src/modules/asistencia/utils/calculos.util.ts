@@ -9,7 +9,10 @@ export function minutosDelDia(hora: string): number {
 }
 
 /** Horas entre ingreso y salida, redondeadas a 2 decimales. Devuelve null si el rango no es válido. */
-export function calcularHoras(horaIngreso: string, horaSalida: string): number | null {
+export function calcularHoras(
+  horaIngreso: string,
+  horaSalida: string,
+): number | null {
   const diff = minutosDelDia(horaSalida) - minutosDelDia(horaIngreso);
   if (diff <= 0) return null;
   return Math.round((diff / 60) * 100) / 100;
@@ -38,27 +41,88 @@ export function fechaLocalISO(fecha: Date = new Date()): string {
 }
 
 /** Primer y último día (AAAA-MM-DD) de un mes. */
-export function rangoMes(mes: number, anio: number): { desde: string; hasta: string } {
+export function rangoMes(
+  mes: number,
+  anio: number,
+): { desde: string; hasta: string } {
   const ultimo = new Date(anio, mes, 0).getDate();
   const mm = String(mes).padStart(2, '0');
-  return { desde: `${anio}-${mm}-01`, hasta: `${anio}-${mm}-${String(ultimo).padStart(2, '0')}` };
+  return {
+    desde: `${anio}-${mm}-01`,
+    hasta: `${anio}-${mm}-${String(ultimo).padStart(2, '0')}`,
+  };
 }
 
 export const MESES = [
-  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
 ];
 
 const UNIDADES = [
-  '', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez',
-  'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho',
-  'diecinueve', 'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro',
-  'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
+  '',
+  'uno',
+  'dos',
+  'tres',
+  'cuatro',
+  'cinco',
+  'seis',
+  'siete',
+  'ocho',
+  'nueve',
+  'diez',
+  'once',
+  'doce',
+  'trece',
+  'catorce',
+  'quince',
+  'dieciséis',
+  'diecisiete',
+  'dieciocho',
+  'diecinueve',
+  'veinte',
+  'veintiuno',
+  'veintidós',
+  'veintitrés',
+  'veinticuatro',
+  'veinticinco',
+  'veintiséis',
+  'veintisiete',
+  'veintiocho',
+  'veintinueve',
 ];
-const DECENAS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
+const DECENAS = [
+  '',
+  '',
+  '',
+  'treinta',
+  'cuarenta',
+  'cincuenta',
+  'sesenta',
+  'setenta',
+  'ochenta',
+  'noventa',
+];
 const CENTENAS = [
-  '', 'ciento', 'doscientos', 'trescientos', 'cuatrocientos', 'quinientos',
-  'seiscientos', 'setecientos', 'ochocientos', 'novecientos',
+  '',
+  'ciento',
+  'doscientos',
+  'trescientos',
+  'cuatrocientos',
+  'quinientos',
+  'seiscientos',
+  'setecientos',
+  'ochocientos',
+  'novecientos',
 ];
 
 function menorAMil(n: number): string {
@@ -86,10 +150,16 @@ function enteroALetras(n: number): string {
   const miles = Math.floor((n % 1_000_000) / 1000);
   const resto = n % 1000;
   const partes: string[] = [];
-  if (millones) partes.push(millones === 1 ? 'un millón' : `${enteroALetras(millones)} millones`);
+  if (millones)
+    partes.push(
+      millones === 1 ? 'un millón' : `${enteroALetras(millones)} millones`,
+    );
   if (miles) partes.push(miles === 1 ? 'mil' : `${menorAMil(miles)} mil`);
   if (resto) partes.push(menorAMil(resto));
-  return partes.join(' ').replace(/veintiuno mil/g, 'veintiún mil').replace(/uno mil/g, 'un mil');
+  return partes
+    .join(' ')
+    .replace(/veintiuno mil/g, 'veintiún mil')
+    .replace(/uno mil/g, 'un mil');
 }
 
 /** Monto en letras para la planilla 'Recibí Conforme'. Ej.: 54 → "Cincuenta y cuatro 00/100 Bolivianos". */
@@ -101,11 +171,20 @@ export function montoEnLetras(monto: number): string {
 }
 
 /** Mensaje de gamificación del portal (P-18) según el avance hacia la meta semestral. */
-export function mensajeMotivacional(nombre: string, horasSemestre: number, metaSemestre: number): string {
-  const pct = metaSemestre > 0 ? Math.round((horasSemestre / metaSemestre) * 100) : 0;
-  if (horasSemestre === 0) return `¡Bienvenido(a), ${nombre}! Tu primera jornada te espera 🙌`;
-  if (pct >= 100) return `¡Eres un crack, ${nombre}! Ya cumpliste tu meta del semestre 🏆`;
-  if (pct >= 75) return `¡Casi lo logras, ${nombre}! Llevas el ${pct}% de tus horas del semestre ❤️`;
-  if (pct >= 40) return `¡Vas muy bien, ${nombre}! Ya completaste el ${pct}% de tu meta 💪`;
+export function mensajeMotivacional(
+  nombre: string,
+  horasSemestre: number,
+  metaSemestre: number,
+): string {
+  const pct =
+    metaSemestre > 0 ? Math.round((horasSemestre / metaSemestre) * 100) : 0;
+  if (horasSemestre === 0)
+    return `¡Bienvenido(a), ${nombre}! Tu primera jornada te espera 🙌`;
+  if (pct >= 100)
+    return `¡Eres un crack, ${nombre}! Ya cumpliste tu meta del semestre 🏆`;
+  if (pct >= 75)
+    return `¡Casi lo logras, ${nombre}! Llevas el ${pct}% de tus horas del semestre ❤️`;
+  if (pct >= 40)
+    return `¡Vas muy bien, ${nombre}! Ya completaste el ${pct}% de tu meta 💪`;
   return `¡Cada jornada cuenta, ${nombre}! Llevas ${horasSemestre} h este semestre ✨`;
 }

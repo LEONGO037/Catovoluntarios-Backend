@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -24,8 +25,12 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { AsistenciaService } from './asistencia.service';
 import { PasajesService } from './pasajes.service';
 import { PortalVoluntarioService } from './portal-voluntario.service';
+import { PlanillaExcelService } from './planilla-excel.service';
+import type { DatosVoluntarioPlanilla } from './planilla-excel.service';
+import type { HojaIndividual } from './pasajes.service';
 import {
   ActualizarActividadEmergenteDto,
+  ActualizarEstadoPagoDto,
   AprobarAsistenciaDto,
   ConciliarMesDto,
   CrearActividadEmergenteDto,
@@ -35,12 +40,30 @@ import {
   ParticiparActividadEmergenteDto,
 } from './dtos/asistencia.dto';
 
+const XLSX =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
 function mesActual(f: FiltroMesDto): { mes: number; anio: number } {
   const hoy = new Date();
-  return { mes: f.mes ?? hoy.getMonth() + 1, anio: f.anio ?? hoy.getFullYear() };
+  return {
+    mes: f.mes ?? hoy.getMonth() + 1,
+    anio: f.anio ?? hoy.getFullYear(),
+  };
 }
 
-/** M06 · P-16: registro de jornadas, aprobación del Catolíder y conciliación de Pastoral. */
+function archivoExcel(buffer: Buffer, nombre: string): StreamableFile {
+  const seguro = nombre
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_');
+  return new StreamableFile(buffer, {
+    type: XLSX,
+    disposition: `attachment; filename="${seguro}.xlsx"`,
+    length: buffer.length,
+  });
+}
+
+/** M06 · P-16: registro de jornadas, aprobación del Catolíder, vista del receptor y conciliación. */
 @Controller('asistencia')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class AsistenciaController {
@@ -55,7 +78,12 @@ export class AsistenciaController {
   @Get('mis-registros')
   @Roles(Role.VOLUNTARIO, Role.CATOLIDER)
   misRegistros(@GetUser() user: RequestUser, @Query() filtro: FiltroMesDto) {
-    return this.asistencia.misRegistros(user.id, filtro.mes, filtro.anio);
+    return this.asistencia.misRegistros(
+      user.id,
+      filtro.mes,
+      filtro.anio,
+      filtro.semestre,
+    );
   }
 
   @Get('proyectos')
@@ -66,14 +94,35 @@ export class AsistenciaController {
 
   @Get('proyecto')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
-  registrosProyecto(@GetUser() user: RequestUser, @Query() filtro: FiltroProyectoMesDto) {
+  registrosProyecto(
+    @GetUser() user: RequestUser,
+    @Query() filtro: FiltroProyectoMesDto,
+  ) {
     const { mes, anio } = mesActual(filtro);
-    return this.asistencia.registrosProyecto(user, filtro.proyectoId, mes, anio);
+    return this.asistencia.registrosProyecto(
+      user,
+      filtro.proyectoId,
+      mes,
+      anio,
+      filtro.semestre,
+    );
+  }
+
+  /** Encargado del Proyecto Receptor: asistencia de su centro en modo solo lectura. */
+  @Get('receptor')
+  @Roles(Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO)
+  receptor(@GetUser() user: RequestUser, @Query() filtro: FiltroMesDto) {
+    const { mes, anio } = mesActual(filtro);
+    return this.asistencia.asistenciaReceptor(user, mes, anio, filtro.semestre);
   }
 
   @Patch(':id/aprobar')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
-  aprobar(@GetUser() user: RequestUser, @Param('id', ParseIntPipe) id: number, @Body() dto: AprobarAsistenciaDto) {
+  aprobar(
+    @GetUser() user: RequestUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AprobarAsistenciaDto,
+  ) {
     return this.asistencia.aprobar(user, id, dto);
   }
 
@@ -105,13 +154,19 @@ export class AsistenciaController {
 
   @Post('actividades-emergentes')
   @Roles(Role.ADMIN_PASTORAL)
-  crearEmergente(@GetUser() user: RequestUser, @Body() dto: CrearActividadEmergenteDto) {
+  crearEmergente(
+    @GetUser() user: RequestUser,
+    @Body() dto: CrearActividadEmergenteDto,
+  ) {
     return this.asistencia.crearEmergente(user, dto);
   }
 
   @Patch('actividades-emergentes/:id')
   @Roles(Role.ADMIN_PASTORAL)
-  actualizarEmergente(@Param('id', ParseIntPipe) id: number, @Body() dto: ActualizarActividadEmergenteDto) {
+  actualizarEmergente(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ActualizarActividadEmergenteDto,
+  ) {
     return this.asistencia.actualizarEmergente(id, dto);
   }
 }
@@ -121,18 +176,62 @@ export class AsistenciaController {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.ADMIN_PASTORAL)
 export class PasajesController {
-  constructor(private readonly pasajes: PasajesService) {}
+  constructor(
+    private readonly pasajes: PasajesService,
+    private readonly excel: PlanillaExcelService,
+  ) {}
 
   @Get('resumen')
   resumen(@Query() filtro: FiltroMesDto) {
     const { mes, anio } = mesActual(filtro);
-    return this.pasajes.resumenMes(mes, anio);
+    return this.pasajes.resumenMes(mes, anio, filtro.semestre);
   }
 
   @Get('planilla-macro')
   planillaMacro(@Query() filtro: FiltroProyectoMesDto) {
     const { mes, anio } = mesActual(filtro);
-    return this.pasajes.planillaMacro(filtro.proyectoId, mes, anio);
+    return this.pasajes.planillaMacro(
+      filtro.proyectoId,
+      mes,
+      anio,
+      filtro.semestre,
+    );
+  }
+
+  /** Descarga la planilla macro del proyecto con una hoja individual por voluntario (.xlsx). */
+  @Get('planilla-macro/excel')
+  async planillaMacroExcel(
+    @Query() filtro: FiltroProyectoMesDto,
+  ): Promise<StreamableFile> {
+    const { mes, anio } = mesActual(filtro);
+    const macro = await this.pasajes.planillaMacro(
+      filtro.proyectoId,
+      mes,
+      anio,
+      filtro.semestre,
+    );
+    const individuales: {
+      voluntario: DatosVoluntarioPlanilla;
+      hoja: HojaIndividual;
+    }[] = [];
+    for (const fila of macro.filas) {
+      const ind = await this.pasajes.planillaIndividual(
+        fila.voluntarioId,
+        mes,
+        anio,
+        filtro.proyectoId,
+        filtro.semestre,
+      );
+      const hoja =
+        ind.hojas.find((h) => h.asignacionId === fila.asignacionId) ??
+        ind.hojas[0];
+      if (hoja) individuales.push({ voluntario: ind.voluntario, hoja });
+    }
+    const buffer = await this.excel.macro(macro, individuales);
+    return archivoExcel(
+      buffer,
+      `Planilla_Pasajes_${macro.proyecto.nombre}_${macro.mesNombre}_${anio}`,
+    );
   }
 
   @Get('planilla-individual/:voluntarioId')
@@ -142,11 +241,55 @@ export class PasajesController {
     @Query('proyectoId') proyectoId?: string,
   ) {
     const { mes, anio } = mesActual(filtro);
-    return this.pasajes.planillaIndividual(voluntarioId, mes, anio, proyectoId ? parseInt(proyectoId, 10) : undefined);
+    return this.pasajes.planillaIndividual(
+      voluntarioId,
+      mes,
+      anio,
+      proyectoId ? parseInt(proyectoId, 10) : undefined,
+      filtro.semestre,
+    );
+  }
+
+  @Get('planilla-individual/:voluntarioId/excel')
+  async planillaIndividualExcel(
+    @Param('voluntarioId', ParseIntPipe) voluntarioId: number,
+    @Query() filtro: FiltroMesDto,
+    @Query('proyectoId') proyectoId?: string,
+  ): Promise<StreamableFile> {
+    const { mes, anio } = mesActual(filtro);
+    const ind = await this.pasajes.planillaIndividual(
+      voluntarioId,
+      mes,
+      anio,
+      proyectoId ? parseInt(proyectoId, 10) : undefined,
+      filtro.semestre,
+    );
+    const buffer = await this.excel.individual(
+      ind.voluntario,
+      ind.hojas,
+      ind.mesNombre,
+      anio,
+    );
+    return archivoExcel(
+      buffer,
+      `Recibi_Conforme_${ind.voluntario.nombre}_${ind.mesNombre}_${anio}`,
+    );
+  }
+
+  /** Registra que la planilla del mes fue firmada (Recibí conforme) o desembolsada. */
+  @Patch('estado-pago')
+  estadoPago(@Body() dto: ActualizarEstadoPagoDto) {
+    return this.pasajes.actualizarEstadoPago(
+      dto.proyectoId,
+      dto.mes,
+      dto.anio,
+      dto.estado,
+      dto.asignacionIds,
+    );
   }
 }
 
-/** M06 · P-18: portal operativo del Catovoluntario. */
+/** M06 · P-18: portal operativo del Catovoluntario (solo sus propios datos). */
 @Controller('portal-voluntario')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(Role.VOLUNTARIO, Role.CATOLIDER)
@@ -154,11 +297,13 @@ export class PortalVoluntarioController {
   constructor(
     private readonly portal: PortalVoluntarioService,
     private readonly asistencia: AsistenciaService,
+    private readonly pasajes: PasajesService,
+    private readonly excel: PlanillaExcelService,
   ) {}
 
   @Get('resumen')
-  resumen(@GetUser() user: RequestUser) {
-    return this.portal.resumen(user);
+  resumen(@GetUser() user: RequestUser, @Query() filtro: FiltroMesDto) {
+    return this.portal.resumen(user, filtro.semestre);
   }
 
   @Get('actividades-emergentes')
@@ -167,7 +312,51 @@ export class PortalVoluntarioController {
   }
 
   @Post('actividades-emergentes')
-  participar(@GetUser() user: RequestUser, @Body() dto: ParticiparActividadEmergenteDto) {
+  participar(
+    @GetUser() user: RequestUser,
+    @Body() dto: ParticiparActividadEmergenteDto,
+  ) {
     return this.asistencia.participarEmergente(user, dto.actividadId);
+  }
+
+  /** Mis pasajes: un renglón por mes y proyecto, solo del usuario autenticado. */
+  @Get('mis-pasajes')
+  misPasajes(@GetUser() user: RequestUser, @Query() filtro: FiltroMesDto) {
+    return this.pasajes.misPasajes(user.id, filtro.semestre);
+  }
+
+  /** Mi planilla 'Recibí Conforme' del mes (solo la propia). */
+  @Get('mi-planilla')
+  miPlanilla(@GetUser() user: RequestUser, @Query() filtro: FiltroMesDto) {
+    const { mes, anio } = mesActual(filtro);
+    return this.pasajes.planillaIndividual(
+      user.id,
+      mes,
+      anio,
+      undefined,
+      filtro.semestre,
+    );
+  }
+
+  @Get('mi-planilla/excel')
+  async miPlanillaExcel(
+    @GetUser() user: RequestUser,
+    @Query() filtro: FiltroMesDto,
+  ): Promise<StreamableFile> {
+    const { mes, anio } = mesActual(filtro);
+    const ind = await this.pasajes.planillaIndividual(
+      user.id,
+      mes,
+      anio,
+      undefined,
+      filtro.semestre,
+    );
+    const buffer = await this.excel.individual(
+      ind.voluntario,
+      ind.hojas,
+      ind.mesNombre,
+      anio,
+    );
+    return archivoExcel(buffer, `Mi_Planilla_Pasajes_${ind.mesNombre}_${anio}`);
   }
 }

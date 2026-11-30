@@ -33,13 +33,29 @@ export class LiquidacionPasajeEntity extends BaseEntity {
   @Column({ type: 'int', name: 'dias_presenciales_asistidos', default: 0 })
   diasPresencialesAsistidos: number;
 
-  @Column({ type: 'decimal', precision: 6, scale: 2, name: 'horas_presenciales', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 6,
+    scale: 2,
+    name: 'horas_presenciales',
+    default: 0,
+  })
   horasPresenciales: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'tarifa_diaria_aplicada' })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'tarifa_diaria_aplicada',
+  })
   tarifaDiariaAplicada: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'monto_total_reponer' })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'monto_total_reponer',
+  })
   montoTotalReponer: number;
 
   @Column({
@@ -54,6 +70,11 @@ export class LiquidacionPasajeEntity extends BaseEntity {
   @Column({ type: 'date', name: 'fecha_pago', nullable: true })
   fechaPago?: string | null;
 
-  @Column({ type: 'varchar', length: 1000, name: 'recibi_conforme_firmado_url', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 1000,
+    name: 'recibi_conforme_firmado_url',
+    nullable: true,
+  })
   recibiConformeFirmadoUrl?: string | null;
 }

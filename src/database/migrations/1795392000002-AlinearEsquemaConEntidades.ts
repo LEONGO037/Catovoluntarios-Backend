@@ -14,13 +14,27 @@ export class AlinearEsquemaConEntidades1795392000002 implements MigrationInterfa
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     // 1. Tipos enum nuevos que usan las entidades
-    await this.crearEnum(queryRunner, 'asignaciones_ubicacion_estado_enum', ['Activo', 'Reasignado', 'Retirado']);
-    await this.crearEnum(queryRunner, 'asistencias_induccion_estado_induccion_enum', [
-      'COMPLETADA', 'EN_PROCESO', 'PENDIENTE', 'REPROGRAMAR',
+    await this.crearEnum(queryRunner, 'asignaciones_ubicacion_estado_enum', [
+      'Activo',
+      'Reasignado',
+      'Retirado',
     ]);
-    await this.crearEnum(queryRunner, 'notificaciones_movimiento_tipo_notificacion_enum', [
-      'ALTA_UBICACION', 'BAJA_UBICACION', 'BAJA_CATOLIDER', 'ALTA_CATOLIDER', 'REASIGNACION_VOLUNTARIO',
-    ]);
+    await this.crearEnum(
+      queryRunner,
+      'asistencias_induccion_estado_induccion_enum',
+      ['COMPLETADA', 'EN_PROCESO', 'PENDIENTE', 'REPROGRAMAR'],
+    );
+    await this.crearEnum(
+      queryRunner,
+      'notificaciones_movimiento_tipo_notificacion_enum',
+      [
+        'ALTA_UBICACION',
+        'BAJA_UBICACION',
+        'BAJA_CATOLIDER',
+        'ALTA_CATOLIDER',
+        'REASIGNACION_VOLUNTARIO',
+      ],
+    );
     await this.crearEnum(queryRunner, 'motivo_traslado_enum', [
       'CRUCE_MATERIAS_UNIVERSITARIAS',
       'DIFICULTAD_TRANSPORTE_DISTANCIA',
@@ -30,7 +44,10 @@ export class AlinearEsquemaConEntidades1795392000002 implements MigrationInterfa
     ]);
 
     // 2. Valores de enum que el formulario de postulación envía y el script SQL no tenía
-    for (const tipo of ['tipo_relacion_ucb_enum', 'postulaciones_tipo_relacion_ucb_enum']) {
+    for (const tipo of [
+      'tipo_relacion_ucb_enum',
+      'postulaciones_tipo_relacion_ucb_enum',
+    ]) {
       for (const valor of ['Familiar de personal UCB', 'Externo autorizado']) {
         await queryRunner.query(`
           DO $$ BEGIN
@@ -44,19 +61,45 @@ export class AlinearEsquemaConEntidades1795392000002 implements MigrationInterfa
 
     // 3. Columnas que faltan (timestamps de auditoría, semestre y campos de negocio)
     const tablasConTimestamps = [
-      'postulaciones', 'proyectos_receptores', 'reportes_semaforo', 'asignaciones_ubicacion',
-      'registros_asistencia', 'sesiones_induccion', 'asistencias_induccion', 'documentos_voluntario',
-      'evaluaciones_proyectos_receptores', 'premios_historicos',
+      'postulaciones',
+      'proyectos_receptores',
+      'reportes_semaforo',
+      'asignaciones_ubicacion',
+      'registros_asistencia',
+      'sesiones_induccion',
+      'asistencias_induccion',
+      'documentos_voluntario',
+      'evaluaciones_proyectos_receptores',
+      'premios_historicos',
     ];
     for (const tabla of tablasConTimestamps) {
-      await this.agregarColumna(queryRunner, tabla, 'created_at', 'TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()');
-      await this.agregarColumna(queryRunner, tabla, 'updated_at', 'TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()');
+      await this.agregarColumna(
+        queryRunner,
+        tabla,
+        'created_at',
+        'TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()',
+      );
+      await this.agregarColumna(
+        queryRunner,
+        tabla,
+        'updated_at',
+        'TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()',
+      );
     }
     for (const tabla of [
-      'postulaciones', 'asignaciones_ubicacion', 'sesiones_induccion', 'documentos_voluntario',
-      'evaluaciones_proyectos_receptores', 'premios_historicos',
+      'postulaciones',
+      'asignaciones_ubicacion',
+      'sesiones_induccion',
+      'documentos_voluntario',
+      'evaluaciones_proyectos_receptores',
+      'premios_historicos',
     ]) {
-      await this.agregarColumna(queryRunner, tabla, 'semestre', `character varying(20) NOT NULL DEFAULT '2/2026'`);
+      await this.agregarColumna(
+        queryRunner,
+        tabla,
+        'semestre',
+        `character varying(20) NOT NULL DEFAULT '2/2026'`,
+      );
     }
 
     const columnas: [string, string, string][] = [
@@ -65,21 +108,53 @@ export class AlinearEsquemaConEntidades1795392000002 implements MigrationInterfa
       ['postulaciones', 'segundo_apellido', 'character varying(100)'],
       ['postulaciones', 'ci', 'character varying(20)'],
       ['postulaciones', 'complemento', 'character varying(10)'],
-      ['postulaciones', 'expedido', `character varying(10) NOT NULL DEFAULT 'LP'`],
+      [
+        'postulaciones',
+        'expedido',
+        `character varying(10) NOT NULL DEFAULT 'LP'`,
+      ],
       ['postulaciones', 'celular', 'character varying(20)'],
       ['postulaciones', 'correo_electronico', 'character varying(150)'],
-      ['postulaciones', 'experiencia_voluntariado_previa', 'boolean NOT NULL DEFAULT false'],
+      [
+        'postulaciones',
+        'experiencia_voluntariado_previa',
+        'boolean NOT NULL DEFAULT false',
+      ],
       ['postulaciones', 'habilidades_destacadas', `jsonb DEFAULT '[]'`],
-      ['postulaciones', 'conocimiento_computacion', 'boolean NOT NULL DEFAULT false'],
-      ['postulaciones', 'requiere_autorizacion_padres', 'boolean NOT NULL DEFAULT false'],
-      ['postulaciones', 'autorizacion_padres_confirmada', 'boolean NOT NULL DEFAULT false'],
+      [
+        'postulaciones',
+        'conocimiento_computacion',
+        'boolean NOT NULL DEFAULT false',
+      ],
+      [
+        'postulaciones',
+        'requiere_autorizacion_padres',
+        'boolean NOT NULL DEFAULT false',
+      ],
+      [
+        'postulaciones',
+        'autorizacion_padres_confirmada',
+        'boolean NOT NULL DEFAULT false',
+      ],
       ['postulaciones', 'compromiso_aceptado', 'boolean NOT NULL DEFAULT true'],
-      ['proyectos_receptores', 'correo', `character varying(150) DEFAULT 'centro@pastoral.ucb.edu.bo'`],
-      ['asignaciones_ubicacion', 'estado', `"asignaciones_ubicacion_estado_enum" NOT NULL DEFAULT 'Activo'`],
+      [
+        'proyectos_receptores',
+        'correo',
+        `character varying(150) DEFAULT 'centro@pastoral.ucb.edu.bo'`,
+      ],
+      [
+        'asignaciones_ubicacion',
+        'estado',
+        `"asignaciones_ubicacion_estado_enum" NOT NULL DEFAULT 'Activo'`,
+      ],
       ['sesiones_induccion', 'proyecto_id', 'integer'],
       ['asistencias_induccion', 'fecha_charla', 'date'],
       ['asistencias_induccion', 'recorrido_sitio', 'character varying(100)'],
-      ['asistencias_induccion', 'estado_induccion', `"asistencias_induccion_estado_induccion_enum" NOT NULL DEFAULT 'PENDIENTE'`],
+      [
+        'asistencias_induccion',
+        'estado_induccion',
+        `"asistencias_induccion_estado_induccion_enum" NOT NULL DEFAULT 'PENDIENTE'`,
+      ],
       ['asistencias_induccion', 'observaciones', 'text'],
       ['documentos_voluntario', 'id_poliza', 'character varying(50)'],
       ['documentos_voluntario', 'numero_certificado', 'character varying(50)'],
@@ -113,7 +188,10 @@ export class AlinearEsquemaConEntidades1795392000002 implements MigrationInterfa
     }
 
     // 5. Columnas que las entidades guardan como JSON (arreglos) pero el script creó como texto
-    for (const columna of ['tres_palabras_personalidad', 'poblaciones_interes']) {
+    for (const columna of [
+      'tres_palabras_personalidad',
+      'poblaciones_interes',
+    ]) {
       await queryRunner.query(`
         DO $$ BEGIN
           IF EXISTS (SELECT 1 FROM information_schema.columns
@@ -180,7 +258,11 @@ export class AlinearEsquemaConEntidades1795392000002 implements MigrationInterfa
     // Se deja sin efecto a propósito.
   }
 
-  private async crearEnum(queryRunner: QueryRunner, nombre: string, valores: string[]): Promise<void> {
+  private async crearEnum(
+    queryRunner: QueryRunner,
+    nombre: string,
+    valores: string[],
+  ): Promise<void> {
     const lista = valores.map((v) => `'${v.replace(/'/g, "''")}'`).join(', ');
     await queryRunner.query(`
       DO $$ BEGIN
@@ -197,6 +279,8 @@ export class AlinearEsquemaConEntidades1795392000002 implements MigrationInterfa
     columna: string,
     definicion: string,
   ): Promise<void> {
-    await queryRunner.query(`ALTER TABLE "${tabla}" ADD COLUMN IF NOT EXISTS "${columna}" ${definicion}`);
+    await queryRunner.query(
+      `ALTER TABLE "${tabla}" ADD COLUMN IF NOT EXISTS "${columna}" ${definicion}`,
+    );
   }
 }

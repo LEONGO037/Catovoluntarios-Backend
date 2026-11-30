@@ -19,6 +19,7 @@ DROP TABLE IF EXISTS reportes_semaforo CASCADE;
 DROP TABLE IF EXISTS liquidaciones_pasajes CASCADE;
 DROP TABLE IF EXISTS conciliaciones_mensuales_supervisor CASCADE;
 DROP TABLE IF EXISTS registros_asistencia CASCADE;
+DROP TABLE IF EXISTS actividades_emergentes CASCADE;
 DROP TABLE IF EXISTS historial_reasignaciones CASCADE;
 DROP TABLE IF EXISTS reasignaciones_proyecto CASCADE;
 DROP TABLE IF EXISTS asignaciones_ubicacion CASCADE;
@@ -759,12 +760,415 @@ CREATE INDEX idx_documentos_usuario_gestion_tipo ON documentos_voluntario(user_i
 CREATE INDEX idx_documentos_gestion_envio ON documentos_voluntario(semestre, enviado_revision_en);
 
 -- ====================================================================
+-- 23-B. ALINEACIÓN CON ENTIDADES Y MÓDULO M06 (Asistencia, Pasajes y Portal)
+--       Equivalente exacto de las migraciones 1795392000002 y 1795392000003.
+--       Idempotente: puede ejecutarse aunque las migraciones ya se hayan corrido.
+-- ====================================================================
+-- AlinearEsquemaConEntidades1795392000002
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'asignaciones_ubicacion_estado_enum') THEN
+    CREATE TYPE "asignaciones_ubicacion_estado_enum" AS ENUM ('Activo', 'Reasignado', 'Retirado');
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'asistencias_induccion_estado_induccion_enum') THEN
+    CREATE TYPE "asistencias_induccion_estado_induccion_enum" AS ENUM ('COMPLETADA', 'EN_PROCESO', 'PENDIENTE', 'REPROGRAMAR');
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'notificaciones_movimiento_tipo_notificacion_enum') THEN
+    CREATE TYPE "notificaciones_movimiento_tipo_notificacion_enum" AS ENUM ('ALTA_UBICACION', 'BAJA_UBICACION', 'BAJA_CATOLIDER', 'ALTA_CATOLIDER', 'REASIGNACION_VOLUNTARIO');
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'motivo_traslado_enum') THEN
+    CREATE TYPE "motivo_traslado_enum" AS ENUM ('CRUCE_MATERIAS_UNIVERSITARIAS', 'DIFICULTAD_TRANSPORTE_DISTANCIA', 'SOLICITUD_SUPERVISOR_CENTRO', 'INCOMPATIBILIDAD_PERFIL', 'OTRO_JUSTIFICADO');
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tipo_relacion_ucb_enum') THEN
+    ALTER TYPE "tipo_relacion_ucb_enum" ADD VALUE IF NOT EXISTS 'Familiar de personal UCB';
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'tipo_relacion_ucb_enum') THEN
+    ALTER TYPE "tipo_relacion_ucb_enum" ADD VALUE IF NOT EXISTS 'Externo autorizado';
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'postulaciones_tipo_relacion_ucb_enum') THEN
+    ALTER TYPE "postulaciones_tipo_relacion_ucb_enum" ADD VALUE IF NOT EXISTS 'Familiar de personal UCB';
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'postulaciones_tipo_relacion_ucb_enum') THEN
+    ALTER TYPE "postulaciones_tipo_relacion_ucb_enum" ADD VALUE IF NOT EXISTS 'Externo autorizado';
+  END IF;
+END $$;;
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "proyectos_receptores" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "proyectos_receptores" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "reportes_semaforo" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "reportes_semaforo" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "sesiones_induccion" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "sesiones_induccion" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "asistencias_induccion" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "asistencias_induccion" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "documentos_voluntario" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "documentos_voluntario" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "evaluaciones_proyectos_receptores" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "evaluaciones_proyectos_receptores" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "premios_historicos" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "premios_historicos" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026';
+
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026';
+
+ALTER TABLE "sesiones_induccion" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026';
+
+ALTER TABLE "documentos_voluntario" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026';
+
+ALTER TABLE "evaluaciones_proyectos_receptores" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026';
+
+ALTER TABLE "premios_historicos" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026';
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "nombres" character varying(100);
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "primer_apellido" character varying(100);
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "segundo_apellido" character varying(100);
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "ci" character varying(20);
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "complemento" character varying(10);
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "expedido" character varying(10) NOT NULL DEFAULT 'LP';
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "celular" character varying(20);
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "correo_electronico" character varying(150);
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "experiencia_voluntariado_previa" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "habilidades_destacadas" jsonb DEFAULT '[]';
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "conocimiento_computacion" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "requiere_autorizacion_padres" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "autorizacion_padres_confirmada" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "postulaciones" ADD COLUMN IF NOT EXISTS "compromiso_aceptado" boolean NOT NULL DEFAULT true;
+
+ALTER TABLE "proyectos_receptores" ADD COLUMN IF NOT EXISTS "correo" character varying(150) DEFAULT 'centro@pastoral.ucb.edu.bo';
+
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "estado" "asignaciones_ubicacion_estado_enum" NOT NULL DEFAULT 'Activo';
+
+ALTER TABLE "sesiones_induccion" ADD COLUMN IF NOT EXISTS "proyecto_id" integer;
+
+ALTER TABLE "asistencias_induccion" ADD COLUMN IF NOT EXISTS "fecha_charla" date;
+
+ALTER TABLE "asistencias_induccion" ADD COLUMN IF NOT EXISTS "recorrido_sitio" character varying(100);
+
+ALTER TABLE "asistencias_induccion" ADD COLUMN IF NOT EXISTS "estado_induccion" "asistencias_induccion_estado_induccion_enum" NOT NULL DEFAULT 'PENDIENTE';
+
+ALTER TABLE "asistencias_induccion" ADD COLUMN IF NOT EXISTS "observaciones" text;
+
+ALTER TABLE "documentos_voluntario" ADD COLUMN IF NOT EXISTS "id_poliza" character varying(50);
+
+ALTER TABLE "documentos_voluntario" ADD COLUMN IF NOT EXISTS "numero_certificado" character varying(50);
+
+ALTER TABLE "documentos_voluntario" ADD COLUMN IF NOT EXISTS "asegurado" character varying(150);
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'postulaciones' AND column_name = 'semestre_id') THEN
+    ALTER TABLE "postulaciones" ALTER COLUMN "semestre_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'postulaciones' AND column_name = 'user_id') THEN
+    ALTER TABLE "postulaciones" ALTER COLUMN "user_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'postulaciones' AND column_name = 'poblaciones_interes') THEN
+    ALTER TABLE "postulaciones" ALTER COLUMN "poblaciones_interes" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'asignaciones_ubicacion' AND column_name = 'semestre_id') THEN
+    ALTER TABLE "asignaciones_ubicacion" ALTER COLUMN "semestre_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'documentos_voluntario' AND column_name = 'semestre_id') THEN
+    ALTER TABLE "documentos_voluntario" ALTER COLUMN "semestre_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'evaluaciones_proyectos_receptores' AND column_name = 'semestre_id') THEN
+    ALTER TABLE "evaluaciones_proyectos_receptores" ALTER COLUMN "semestre_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'sesiones_induccion' AND column_name = 'semestre_id') THEN
+    ALTER TABLE "sesiones_induccion" ALTER COLUMN "semestre_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'premios_historicos' AND column_name = 'semestre_id') THEN
+    ALTER TABLE "premios_historicos" ALTER COLUMN "semestre_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'registros_asistencia' AND column_name = 'tareas_realizadas') THEN
+    ALTER TABLE "registros_asistencia" ALTER COLUMN "tareas_realizadas" DROP NOT NULL;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'postulaciones'
+               AND column_name = 'tres_palabras_personalidad' AND data_type NOT IN ('jsonb', 'json')) THEN
+    ALTER TABLE "postulaciones" ALTER COLUMN "tres_palabras_personalidad" DROP DEFAULT;
+    ALTER TABLE "postulaciones" ALTER COLUMN "tres_palabras_personalidad" TYPE jsonb USING (
+      CASE
+        WHEN "tres_palabras_personalidad" IS NULL OR btrim("tres_palabras_personalidad") = '' THEN '[]'::jsonb
+        WHEN btrim("tres_palabras_personalidad") LIKE '[%' THEN "tres_palabras_personalidad"::jsonb
+        ELSE to_jsonb(regexp_split_to_array(btrim("tres_palabras_personalidad"), '\s*[,;]\s*'))
+      END
+    );
+    ALTER TABLE "postulaciones" ALTER COLUMN "tres_palabras_personalidad" SET DEFAULT '[]'::jsonb;
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'postulaciones'
+               AND column_name = 'poblaciones_interes' AND data_type NOT IN ('jsonb', 'json')) THEN
+    ALTER TABLE "postulaciones" ALTER COLUMN "poblaciones_interes" DROP DEFAULT;
+    ALTER TABLE "postulaciones" ALTER COLUMN "poblaciones_interes" TYPE jsonb USING (
+      CASE
+        WHEN "poblaciones_interes" IS NULL OR btrim("poblaciones_interes") = '' THEN '[]'::jsonb
+        WHEN btrim("poblaciones_interes") LIKE '[%' THEN "poblaciones_interes"::jsonb
+        ELSE to_jsonb(regexp_split_to_array(btrim("poblaciones_interes"), '\s*[,;]\s*'))
+      END
+    );
+    ALTER TABLE "postulaciones" ALTER COLUMN "poblaciones_interes" SET DEFAULT '[]'::jsonb;
+  END IF;
+END $$;;
+
+CREATE TABLE IF NOT EXISTS "historial_reasignaciones" (
+  "id_historial" SERIAL NOT NULL,
+  "id_asignacion" integer NOT NULL,
+  "id_usuario" integer NOT NULL,
+  "id_proyecto_origen" integer NOT NULL,
+  "id_proyecto_destino" integer NOT NULL,
+  "motivo_traslado" "motivo_traslado_enum" NOT NULL,
+  "fecha_efectiva" TIMESTAMP WITH TIME ZONE NOT NULL,
+  "observaciones" text,
+  "registrado_por_id" integer,
+  "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  CONSTRAINT "PK_historial_reasignaciones" PRIMARY KEY ("id_historial")
+);
+
+CREATE TABLE IF NOT EXISTS "notificaciones_movimiento" (
+  "id_notificacion" SERIAL NOT NULL,
+  "id_usuario_destinatario" integer NOT NULL,
+  "rol_destinatario" character varying(50) NOT NULL,
+  "tipo_notificacion" "notificaciones_movimiento_tipo_notificacion_enum" NOT NULL,
+  "id_asignacion" integer,
+  "id_proyecto" integer,
+  "titulo" character varying(200) NOT NULL,
+  "mensaje" text NOT NULL,
+  "leido" boolean NOT NULL DEFAULT false,
+  "fecha_envio" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  CONSTRAINT "PK_notificaciones_movimiento" PRIMARY KEY ("id_notificacion")
+);
+
+CREATE INDEX IF NOT EXISTS "idx_notif_mov_destinatario" ON "notificaciones_movimiento" ("id_usuario_destinatario", "leido");
+
+CREATE INDEX IF NOT EXISTS "idx_historial_reasig_asignacion" ON "historial_reasignaciones" ("id_asignacion");
+
+-- ModuloAsistenciaPasajes1795392000003
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'estado_asistencia_enum') THEN
+    CREATE TYPE "estado_asistencia_enum" AS ENUM ('REGISTRADO', 'APROBADO_CATOLIDER', 'OBSERVADO_CATOLIDER', 'CONCILIADO_PASTORAL');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'estado_pago_pasajes_enum') THEN
+    CREATE TYPE "estado_pago_pasajes_enum" AS ENUM ('PENDIENTE_FIRMA', 'FIRMADO_RECIBI_CONFORME', 'DESEMBOLSADO');
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_name = 'registros_asistencia' AND column_name = 'estado_aprobacion'
+               AND data_type = 'character varying') THEN
+    UPDATE registros_asistencia SET estado_aprobacion = CASE estado_aprobacion
+      WHEN 'Registrado' THEN 'REGISTRADO'
+      WHEN 'Aprobado_Catolider' THEN 'APROBADO_CATOLIDER'
+      WHEN 'Observado_Catolider' THEN 'OBSERVADO_CATOLIDER'
+      WHEN 'Conciliado' THEN 'CONCILIADO_PASTORAL'
+      ELSE estado_aprobacion END;
+    ALTER TABLE registros_asistencia ALTER COLUMN estado_aprobacion DROP DEFAULT;
+    ALTER TABLE registros_asistencia ALTER COLUMN estado_aprobacion
+      TYPE "estado_asistencia_enum" USING estado_aprobacion::"estado_asistencia_enum";
+    ALTER TABLE registros_asistencia ALTER COLUMN estado_aprobacion SET DEFAULT 'REGISTRADO';
+  END IF;
+END $$;;
+
+CREATE TABLE IF NOT EXISTS "actividades_emergentes" (
+  "id" SERIAL PRIMARY KEY,
+  "nombre" character varying(200) NOT NULL,
+  "descripcion" text,
+  "lugar" character varying(200),
+  "fecha" date NOT NULL,
+  "hora_inicio" time NOT NULL,
+  "hora_fin" time NOT NULL,
+  "horas_otorgadas" numeric(5,2) NOT NULL CHECK ("horas_otorgadas" > 0),
+  "genera_pasaje" boolean NOT NULL DEFAULT false,
+  "cupo_maximo" integer,
+  "semestre" character varying(20) NOT NULL DEFAULT '2/2026',
+  "activa" boolean NOT NULL DEFAULT true,
+  "creado_por" integer REFERENCES usuarios(id) ON DELETE SET NULL,
+  "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+  "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "tipo_actividad" character varying(20) NOT NULL DEFAULT 'PRESENCIAL';
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "genera_pasaje" boolean NOT NULL DEFAULT true;
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "id_actividad_emergente" integer REFERENCES actividades_emergentes(id) ON DELETE SET NULL;
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "conciliado_en_planilla" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "registrado_por_id" integer;
+
+ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "fecha_aprobacion" TIMESTAMP WITH TIME ZONE;
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_asistencia_tipo_actividad') THEN
+    ALTER TABLE registros_asistencia ADD CONSTRAINT chk_asistencia_tipo_actividad
+      CHECK (tipo_actividad IN ('PRESENCIAL', 'NO_PRESENCIAL', 'EMERGENTE'));
+  END IF;
+END $$;;
+
+CREATE INDEX IF NOT EXISTS "idx_asistencia_asignacion_fecha" ON "registros_asistencia" ("id_asignacion", "fecha");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_asistencia_emergente"
+  ON "registros_asistencia" ("id_asignacion", "id_actividad_emergente")
+  WHERE "id_actividad_emergente" IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "conciliaciones_mensuales_supervisor" (
+  "id" SERIAL PRIMARY KEY,
+  "proyecto_id" integer NOT NULL REFERENCES proyectos_receptores(id) ON DELETE CASCADE,
+  "mes" integer NOT NULL CHECK ("mes" BETWEEN 1 AND 12),
+  "anio" integer NOT NULL CHECK ("anio" >= 2020),
+  "reporte_firmas_supervisor_url" character varying(1000),
+  "total_voluntarios_reportados" integer NOT NULL DEFAULT 0,
+  "total_dias_asistidos" integer NOT NULL DEFAULT 0,
+  "monto_total_pasajes" numeric(10,2) NOT NULL DEFAULT 0,
+  "conciliado_por" integer REFERENCES usuarios(id) ON DELETE SET NULL,
+  "fecha_conciliacion" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+
+ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026';
+
+ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "observaciones" text;
+
+ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'conciliaciones_mensuales_supervisor' AND column_name = 'semestre_id') THEN
+    ALTER TABLE "conciliaciones_mensuales_supervisor" ALTER COLUMN "semestre_id" DROP NOT NULL;
+  END IF;
+END $$;;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_conciliacion_proyecto_mes"
+  ON "conciliaciones_mensuales_supervisor" ("proyecto_id", "mes", "anio");
+
+CREATE TABLE IF NOT EXISTS "liquidaciones_pasajes" (
+  "id" SERIAL PRIMARY KEY,
+  "id_asignacion" integer NOT NULL REFERENCES asignaciones_ubicacion(id) ON DELETE CASCADE,
+  "mes" integer NOT NULL CHECK ("mes" BETWEEN 1 AND 12),
+  "anio" integer NOT NULL CHECK ("anio" >= 2020),
+  "dias_presenciales_asistidos" integer NOT NULL DEFAULT 0,
+  "tarifa_diaria_aplicada" numeric(10,2) NOT NULL,
+  "monto_total_reponer" numeric(10,2) NOT NULL,
+  "estado_pago" "estado_pago_pasajes_enum" NOT NULL DEFAULT 'PENDIENTE_FIRMA',
+  "fecha_pago" date,
+  "recibi_conforme_firmado_url" character varying(1000),
+  CONSTRAINT "uq_liquidacion_asignacion_mes_anio" UNIQUE ("id_asignacion", "mes", "anio")
+);
+
+ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "horas_presenciales" numeric(6,2) NOT NULL DEFAULT 0;
+
+ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "id_conciliacion" integer REFERENCES conciliaciones_mensuales_supervisor(id) ON DELETE SET NULL;
+
+ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+-- ====================================================================
 -- 24. DATOS SEMILLA INICIALES
 -- ====================================================================
--- Semestre activo
-INSERT INTO semestres (nombre, fecha_inicio, fecha_fin, activo)
-VALUES ('Gestión Semestre 2/2026', '2026-08-01', '2026-12-15', TRUE)
-ON CONFLICT DO NOTHING;
 
 -- Usuario Administrador Pastoral: Leonardo Delgado (Password: Password123!)
 INSERT INTO usuarios (

@@ -69,12 +69,24 @@ export class ModuloAsistenciaPasajes1795392000003 implements MigrationInterface 
     `);
 
     // Registros de asistencia
-    await queryRunner.query(`ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "tipo_actividad" character varying(20) NOT NULL DEFAULT 'PRESENCIAL'`);
-    await queryRunner.query(`ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "genera_pasaje" boolean NOT NULL DEFAULT true`);
-    await queryRunner.query(`ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "id_actividad_emergente" integer REFERENCES actividades_emergentes(id) ON DELETE SET NULL`);
-    await queryRunner.query(`ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "conciliado_en_planilla" boolean NOT NULL DEFAULT false`);
-    await queryRunner.query(`ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "registrado_por_id" integer`);
-    await queryRunner.query(`ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "fecha_aprobacion" TIMESTAMP WITH TIME ZONE`);
+    await queryRunner.query(
+      `ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "tipo_actividad" character varying(20) NOT NULL DEFAULT 'PRESENCIAL'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "genera_pasaje" boolean NOT NULL DEFAULT true`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "id_actividad_emergente" integer REFERENCES actividades_emergentes(id) ON DELETE SET NULL`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "conciliado_en_planilla" boolean NOT NULL DEFAULT false`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "registrado_por_id" integer`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "registros_asistencia" ADD COLUMN IF NOT EXISTS "fecha_aprobacion" TIMESTAMP WITH TIME ZONE`,
+    );
     await queryRunner.query(`
       DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_asistencia_tipo_actividad') THEN
@@ -83,7 +95,9 @@ export class ModuloAsistenciaPasajes1795392000003 implements MigrationInterface 
         END IF;
       END $$;
     `);
-    await queryRunner.query(`CREATE INDEX IF NOT EXISTS "idx_asistencia_asignacion_fecha" ON "registros_asistencia" ("id_asignacion", "fecha")`);
+    await queryRunner.query(
+      `CREATE INDEX IF NOT EXISTS "idx_asistencia_asignacion_fecha" ON "registros_asistencia" ("id_asignacion", "fecha")`,
+    );
     // Un voluntario no puede participar dos veces en la misma actividad emergente
     await queryRunner.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS "uq_asistencia_emergente"
@@ -106,11 +120,23 @@ export class ModuloAsistenciaPasajes1795392000003 implements MigrationInterface 
         "fecha_conciliacion" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
       )
     `);
-    await queryRunner.query(`ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026'`);
-    await queryRunner.query(`ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "observaciones" text`);
-    await queryRunner.query(`ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`);
-    await queryRunner.query(`ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`);
-    await this.relajarNotNull(queryRunner, 'conciliaciones_mensuales_supervisor', 'semestre_id');
+    await queryRunner.query(
+      `ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "semestre" character varying(20) NOT NULL DEFAULT '2/2026'`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "observaciones" text`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "conciliaciones_mensuales_supervisor" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`,
+    );
+    await this.relajarNotNull(
+      queryRunner,
+      'conciliaciones_mensuales_supervisor',
+      'semestre_id',
+    );
     await queryRunner.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS "uq_conciliacion_proyecto_mes"
         ON "conciliaciones_mensuales_supervisor" ("proyecto_id", "mes", "anio")
@@ -132,17 +158,29 @@ export class ModuloAsistenciaPasajes1795392000003 implements MigrationInterface 
         CONSTRAINT "uq_liquidacion_asignacion_mes_anio" UNIQUE ("id_asignacion", "mes", "anio")
       )
     `);
-    await queryRunner.query(`ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "horas_presenciales" numeric(6,2) NOT NULL DEFAULT 0`);
-    await queryRunner.query(`ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "id_conciliacion" integer REFERENCES conciliaciones_mensuales_supervisor(id) ON DELETE SET NULL`);
-    await queryRunner.query(`ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`);
-    await queryRunner.query(`ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`);
+    await queryRunner.query(
+      `ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "horas_presenciales" numeric(6,2) NOT NULL DEFAULT 0`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "id_conciliacion" integer REFERENCES conciliaciones_mensuales_supervisor(id) ON DELETE SET NULL`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`,
+    );
+    await queryRunner.query(
+      `ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()`,
+    );
   }
 
   public async down(): Promise<void> {
     // Aditiva: no se revierte para no perder asistencias ni planillas ya conciliadas.
   }
 
-  private async relajarNotNull(queryRunner: QueryRunner, tabla: string, columna: string): Promise<void> {
+  private async relajarNotNull(
+    queryRunner: QueryRunner,
+    tabla: string,
+    columna: string,
+  ): Promise<void> {
     await queryRunner.query(`
       DO $$ BEGIN
         IF EXISTS (SELECT 1 FROM information_schema.columns

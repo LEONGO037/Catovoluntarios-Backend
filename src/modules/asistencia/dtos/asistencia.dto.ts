@@ -1,18 +1,24 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayNotEmpty,
+  IsArray,
   IsBoolean,
+  IsEnum,
   IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  Length,
   Matches,
   Max,
   MaxLength,
   Min,
   ValidateIf,
 } from 'class-validator';
+
+import { EstadoPagoPasaje } from '../entities/liquidacion-pasaje.entity';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -30,11 +36,15 @@ export class MarcarAsistenciaDto {
 
   @IsString()
   @IsNotEmpty({ message: 'Describe brevemente las tareas que realizaste' })
-  @MaxLength(1000)
+  @MaxLength(1000, {
+    message: 'La descripción no puede superar los 1000 caracteres',
+  })
   tareasRealizadas: string;
 
   @IsOptional()
-  @IsIn(['PRESENCIAL', 'NO_PRESENCIAL'], { message: 'El tipo debe ser PRESENCIAL o NO_PRESENCIAL' })
+  @IsIn(['PRESENCIAL', 'NO_PRESENCIAL'], {
+    message: 'El tipo debe ser PRESENCIAL o NO_PRESENCIAL',
+  })
   tipoActividad?: 'PRESENCIAL' | 'NO_PRESENCIAL';
 }
 
@@ -45,8 +55,9 @@ export class AprobarAsistenciaDto {
 
   @ValidateIf((o: AprobarAsistenciaDto) => o.aprobado === false)
   @IsString()
-  @IsNotEmpty({ message: 'Indica el motivo de la observación' })
-  @MaxLength(1000)
+  @Length(1, 1000, {
+    message: 'Indica el motivo de la observación (máximo 1000 caracteres)',
+  })
   observaciones?: string;
 }
 
@@ -65,6 +76,13 @@ export class FiltroMesDto {
   @Min(2020)
   @Max(2100)
   anio?: number;
+
+  /** Gestión activa seleccionada en el Sidebar (ej. '2/2026'). */
+  @IsOptional()
+  @Matches(/^[12]\/\d{4}$/, {
+    message: 'La gestión debe tener el formato 1/2027 o 2/2026',
+  })
+  semestre?: string;
 }
 
 export class FiltroProyectoMesDto extends FiltroMesDto {
@@ -155,4 +173,31 @@ export class ParticiparActividadEmergenteDto {
   @Type(() => Number)
   @IsInt()
   actividadId: number;
+}
+
+/** P-17: registrar que la planilla fue firmada o desembolsada. */
+export class ActualizarEstadoPagoDto {
+  @Type(() => Number)
+  @IsInt()
+  proyectoId: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  mes: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(2020)
+  anio: number;
+
+  @IsEnum(EstadoPagoPasaje, { message: 'Estado de pago no válido' })
+  estado: EstadoPagoPasaje;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsInt({ each: true })
+  asignacionIds?: number[];
 }

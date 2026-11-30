@@ -24,9 +24,13 @@ export class RegistroAsistenciaEntity extends BaseEntity {
   @Column({ type: 'int', name: 'id_asignacion' })
   idAsignacion: number;
 
-  @ManyToOne(() => AsignacionUbicacionEntity, (asignacion) => asignacion.asistencias, {
-    onDelete: 'CASCADE',
-  })
+  @ManyToOne(
+    () => AsignacionUbicacionEntity,
+    (asignacion) => asignacion.asistencias,
+    {
+      onDelete: 'CASCADE',
+    },
+  )
   @JoinColumn({ name: 'id_asignacion' })
   asignacion: AsignacionUbicacionEntity;
 
@@ -60,7 +64,12 @@ export class RegistroAsistenciaEntity extends BaseEntity {
   })
   estadoAprobacion: EstadoAsistencia;
 
-  @Column({ type: 'varchar', length: 20, name: 'tipo_actividad', default: TipoActividadAsistencia.PRESENCIAL })
+  @Column({
+    type: 'varchar',
+    length: 20,
+    name: 'tipo_actividad',
+    default: TipoActividadAsistencia.PRESENCIAL,
+  })
   tipoActividad: TipoActividadAsistencia;
 
   @Column({ type: 'boolean', name: 'genera_pasaje', default: true })
@@ -69,7 +78,10 @@ export class RegistroAsistenciaEntity extends BaseEntity {
   @Column({ type: 'int', name: 'id_actividad_emergente', nullable: true })
   idActividadEmergente?: number | null;
 
-  @ManyToOne(() => ActividadEmergenteEntity, { nullable: true, onDelete: 'SET NULL' })
+  @ManyToOne(() => ActividadEmergenteEntity, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
   @JoinColumn({ name: 'id_actividad_emergente' })
   actividadEmergente?: ActividadEmergenteEntity | null;
 
@@ -82,7 +94,11 @@ export class RegistroAsistenciaEntity extends BaseEntity {
   @Column({ type: 'int', name: 'aprobado_por_catolider_id', nullable: true })
   aprobadoPorCatoliderId?: number | null;
 
-  @Column({ type: 'timestamp with time zone', name: 'fecha_aprobacion', nullable: true })
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'fecha_aprobacion',
+    nullable: true,
+  })
   fechaAprobacion?: Date | null;
 
   @Column({ type: 'text', name: 'observaciones_aprobacion', nullable: true })

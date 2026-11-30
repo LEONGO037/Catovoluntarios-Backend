@@ -25,7 +25,12 @@ export class ConciliacionMensualEntity extends BaseEntity {
   @Column({ type: 'int' })
   anio: number;
 
-  @Column({ type: 'varchar', length: 1000, name: 'reporte_firmas_supervisor_url', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 1000,
+    name: 'reporte_firmas_supervisor_url',
+    nullable: true,
+  })
   reporteFirmasSupervisorUrl?: string | null;
 
   @Column({ type: 'int', name: 'total_voluntarios_reportados', default: 0 })
@@ -34,7 +39,13 @@ export class ConciliacionMensualEntity extends BaseEntity {
   @Column({ type: 'int', name: 'total_dias_asistidos', default: 0 })
   totalDiasAsistidos: number;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, name: 'monto_total_pasajes', default: 0 })
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    name: 'monto_total_pasajes',
+    default: 0,
+  })
   montoTotalPasajes: number;
 
   @Column({ type: 'text', nullable: true })
@@ -43,6 +54,10 @@ export class ConciliacionMensualEntity extends BaseEntity {
   @Column({ type: 'int', name: 'conciliado_por', nullable: true })
   conciliadoPor?: number | null;
 
-  @Column({ type: 'timestamp with time zone', name: 'fecha_conciliacion', default: () => 'now()' })
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'fecha_conciliacion',
+    default: () => 'now()',
+  })
   fechaConciliacion: Date;
 }

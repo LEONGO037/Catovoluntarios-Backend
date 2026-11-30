@@ -12,6 +12,7 @@ import { LiquidacionPasajeEntity } from './entities/liquidacion-pasaje.entity';
 import { AsistenciaService } from './asistencia.service';
 import { PasajesService } from './pasajes.service';
 import { PortalVoluntarioService } from './portal-voluntario.service';
+import { PlanillaExcelService } from './planilla-excel.service';
 import {
   AsistenciaController,
   PasajesController,
@@ -33,8 +34,17 @@ import {
     ]),
     StorageModule,
   ],
-  controllers: [AsistenciaController, PasajesController, PortalVoluntarioController],
-  providers: [AsistenciaService, PasajesService, PortalVoluntarioService],
+  controllers: [
+    AsistenciaController,
+    PasajesController,
+    PortalVoluntarioController,
+  ],
+  providers: [
+    AsistenciaService,
+    PasajesService,
+    PortalVoluntarioService,
+    PlanillaExcelService,
+  ],
   exports: [AsistenciaService],
 })
 export class AsistenciaModule {}
