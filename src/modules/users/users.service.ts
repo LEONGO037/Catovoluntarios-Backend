@@ -268,7 +268,50 @@ export class UsersService implements OnModuleInit {
       user.proyectoReceptorAsignadoId = dto.proyectoReceptorAsignadoId;
     }
 
-    return await this.usersRepository.save(user);
+    const saved = await this.usersRepository.save(user);
+    if (dto.proyectoReceptorAsignadoId) {
+      await this.sincronizarProyectoCatolider(saved.id, dto.proyectoReceptorAsignadoId, dto.catoliderTipo);
+    }
+    return saved;
+  }
+
+  async assignProjectToCatolider(
+    userId: number,
+    proyectoId: number | null,
+    tipo: string = 'Titular',
+  ): Promise<UserEntity> {
+    const user = await this.findById(userId);
+    user.proyectoReceptorAsignadoId = proyectoId ?? (null as unknown as number);
+    const saved = await this.usersRepository.save(user);
+    await this.sincronizarProyectoCatolider(userId, proyectoId, tipo);
+    return saved;
+  }
+
+  private async sincronizarProyectoCatolider(
+    userId: number,
+    proyectoId: number | null,
+    tipo?: string,
+  ): Promise<void> {
+    try {
+      await this.usersRepository.manager.query(
+        'UPDATE proyectos_receptores SET catolider_titular_id = NULL WHERE catolider_titular_id = $1',
+        [userId],
+      );
+      await this.usersRepository.manager.query(
+        'UPDATE proyectos_receptores SET catolider_aprendiz_id = NULL WHERE catolider_aprendiz_id = $1',
+        [userId],
+      );
+      if (proyectoId) {
+        const esAprendiz = (tipo || '').toLowerCase().includes('aprendiz');
+        const columna = esAprendiz ? 'catolider_aprendiz_id' : 'catolider_titular_id';
+        await this.usersRepository.manager.query(
+          `UPDATE proyectos_receptores SET ${columna} = $1 WHERE id = $2`,
+          [userId, proyectoId],
+        );
+      }
+    } catch {
+      // Ignorar si la tabla aún no existe en pruebas aisladas
+    }
   }
 
   async getCatolideresVigentes(semestre?: string): Promise<UserEntity[]> {
@@ -309,6 +352,45 @@ export class UsersService implements OnModuleInit {
     user.modalidadLiderazgo = null as unknown as string;
 
     return await this.usersRepository.save(user);
+  }
+
+  async getProyectoAsignadoInfo(user: UserEntity): Promise<{ proyectoAsignadoId?: number; proyectoNombre?: string }> {
+    try {
+      if (user.proyectoReceptorAsignadoId) {
+        const rows: { id: number; nombre_proyecto: string }[] = await this.usersRepository.manager.query(
+          'SELECT id, nombre_proyecto FROM proyectos_receptores WHERE id = $1 LIMIT 1',
+          [user.proyectoReceptorAsignadoId],
+        );
+        if (rows[0]) {
+          return { proyectoAsignadoId: rows[0].id, proyectoNombre: rows[0].nombre_proyecto };
+        }
+      }
+      if (user.rol === Role.CATOLIDER) {
+        const rows: { id: number; nombre_proyecto: string }[] = await this.usersRepository.manager.query(
+          'SELECT id, nombre_proyecto FROM proyectos_receptores WHERE activo = TRUE AND (catolider_titular_id = $1 OR catolider_aprendiz_id = $1) ORDER BY id DESC LIMIT 1',
+          [user.id],
+        );
+        if (rows[0]) {
+          return { proyectoAsignadoId: rows[0].id, proyectoNombre: rows[0].nombre_proyecto };
+        }
+      }
+      if (user.rol === Role.VOLUNTARIO) {
+        const rows: { id: number; nombre_proyecto: string }[] = await this.usersRepository.manager.query(
+          `SELECT pr.id, pr.nombre_proyecto
+             FROM asignaciones_ubicacion au
+             INNER JOIN proyectos_receptores pr ON pr.id = au.id_proyecto
+            WHERE au.id_usuario = $1 AND au.activo = TRUE AND au.estado = 'Activo'
+            ORDER BY au.id DESC LIMIT 1`,
+          [user.id],
+        );
+        if (rows[0]) {
+          return { proyectoAsignadoId: rows[0].id, proyectoNombre: rows[0].nombre_proyecto };
+        }
+      }
+    } catch {
+      // Ignorar si falla la consulta auxiliar
+    }
+    return user.proyectoReceptorAsignadoId ? { proyectoAsignadoId: user.proyectoReceptorAsignadoId } : {};
   }
 
   async updatePassword(id: number, plainPassword: string): Promise<void> {

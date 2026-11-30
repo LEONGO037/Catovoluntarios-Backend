@@ -58,6 +58,7 @@ import { esTransicionValida } from './utils/transiciones-cita.util';
 
 const ESTADO_POSTULACION_HABILITADA = 'APTO_ENTREVISTA';
 const CLAVE_BLOQUEO_FRANJA = 3003;
+const MAX_CITAS_POR_FRANJA = 4;
 const MS_SEMANA = 7 * 24 * 60 * 60 * 1000;
 
 const ETIQUETA_ESTADO: Record<EstadoCitaEntrevista, string> = {
@@ -120,7 +121,7 @@ export class EntrevistasService {
     const hasta = new Date(desde.getTime() + MS_SEMANA - 1);
 
     const catolideres = await this.lecturas.listarCatoliderActivos(gestion);
-    const capacidad = catolideres.length;
+    const capacidad = Math.min(catolideres.length, MAX_CITAS_POR_FRANJA);
     const enSemana = await this.entrevistas.find({
       where: { fechaHoraProgramada: Between(desde, hasta), estado: In(ESTADOS_QUE_OCUPAN_FRANJA) },
     });
@@ -609,12 +610,15 @@ export class EntrevistasService {
     manager: EntityManager,
     fechaHora: Date,
     excluirEntrevistaId: number | null,
-  ): Promise<Set<number | null>> {
+  ): Promise<{ ocupados: Set<number | null>; total: number }> {
     const excluir = excluirEntrevistaId !== null ? { id: Not(excluirEntrevistaId) } : {};
     const enFranja = await manager.find(EntrevistaEntity, {
       where: { fechaHoraProgramada: fechaHora, estado: In(ESTADOS_QUE_OCUPAN_FRANJA), ...excluir },
     });
-    return new Set(enFranja.map((e) => e.catoliderId));
+    return {
+      ocupados: new Set(enFranja.map((e) => e.catoliderId)),
+      total: enFranja.length,
+    };
   }
 
   /** Entrevistador elegido por el personal: debe estar activo en la gestión y libre en la franja. */
@@ -629,7 +633,10 @@ export class EntrevistasService {
     if (!catolideres.some((c) => c.userId === catoliderId)) {
       throw new BadRequestException('El entrevistador elegido no está activo en la gestión');
     }
-    const ocupados = await this.ocupadosEnFranja(manager, fechaHora, excluirEntrevistaId);
+    const { ocupados, total } = await this.ocupadosEnFranja(manager, fechaHora, excluirEntrevistaId);
+    if (total >= MAX_CITAS_POR_FRANJA) {
+      throw new ConflictException(`La franja elegida alcanzó el máximo de ${MAX_CITAS_POR_FRANJA} citas.`);
+    }
     if (ocupados.has(catoliderId)) {
       throw new ConflictException('El entrevistador elegido ya tiene una cita en esa franja');
     }
@@ -651,7 +658,10 @@ export class EntrevistasService {
     if (catolideres.length === 0) {
       throw new ConflictException('No hay Catolíderes activos para atender entrevistas en esta gestión');
     }
-    const ocupados = await this.ocupadosEnFranja(manager, fechaHora, excluirEntrevistaId);
+    const { ocupados, total } = await this.ocupadosEnFranja(manager, fechaHora, excluirEntrevistaId);
+    if (total >= MAX_CITAS_POR_FRANJA) {
+      throw new ConflictException(`La franja elegida alcanzó el máximo de ${MAX_CITAS_POR_FRANJA} citas. Elige otra.`);
+    }
     const libres = catolideres.filter((c) => !ocupados.has(c.userId));
     if (libres.length === 0) {
       throw new ConflictException('La franja elegida ya no tiene cupo. Elige otra.');

@@ -105,6 +105,18 @@ export class DocumentosService {
     return { ...doc, archivoUrl: `/documentos/${doc.id}/archivo` };
   }
 
+  private formatearCi(usuario: UserEntity): string {
+    const ci = usuario.ci?.trim() || '';
+    const exp = usuario.ciExpedido?.trim();
+    const comp = usuario.ciComplemento?.trim();
+    if (!ci) return '';
+    const conComp = comp ? `${ci}-${comp}` : ci;
+    if (exp && !conComp.toUpperCase().endsWith(exp.toUpperCase())) {
+      return `${conComp} ${exp}`;
+    }
+    return conComp;
+  }
+
   private expediente(
     usuario: UserEntity,
     docs: DocumentoVoluntarioEntity[],
@@ -117,7 +129,7 @@ export class DocumentosService {
     return {
       id: usuario.id,
       userId: usuario.id,
-      ci: usuario.ci,
+      ci: this.formatearCi(usuario),
       nombres: usuario.nombres,
       primerApellido: usuario.primerApellido,
       segundoApellido: usuario.segundoApellido,
@@ -446,7 +458,7 @@ export class DocumentosService {
         sesionId: sesion?.id ?? null,
         userId: a.idUsuario,
         nombreCompleto: `${usuario.nombres} ${usuario.primerApellido} ${usuario.segundoApellido ?? ''}`.trim(),
-        ci: usuario.ci,
+        ci: this.formatearCi(usuario),
         rol: usuario.rol,
         proyectoId: a.idProyecto,
         proyectoAsignado: a.proyecto.nombreProyecto,

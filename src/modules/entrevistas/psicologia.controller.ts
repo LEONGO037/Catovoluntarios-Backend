@@ -38,10 +38,10 @@ import type { UsuarioAutenticado } from './types/usuario-autenticado';
 const TAMANO_MAXIMO_PDF = 10 * 1024 * 1024;
 const subidaInforme = FileInterceptor('informe', { limits: { fileSize: TAMANO_MAXIMO_PDF, files: 1 } });
 
-/** M03 — P-09 Evaluación Psicológica E-SRE. Confidencial: solo Administración Pastoral. */
+/** M03 — P-09 Evaluación Psicológica E-SRE. Administración Pastoral y Catolíderes. */
 @Controller('psicologia')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ADMIN_PASTORAL)
+@Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
 export class PsicologiaController {
   constructor(private readonly psicologiaService: PsicologiaService) {}
 

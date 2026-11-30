@@ -782,7 +782,7 @@ INSERT INTO usuarios (
     semestre_ingreso,
     activo
 ) VALUES (
-    '4892301LP',
+    '7399361',
     NULL,
     'LP',
     'leonardo.delgado.medrano@gmail.com',
@@ -798,6 +798,8 @@ INSERT INTO usuarios (
 )
 ON CONFLICT (email) DO UPDATE 
 SET rol = 'ADMIN_PASTORAL',
+    ci = '7399361',
+    ci_expedido = 'LP',
     password_hash = '$2b$10$JyiGI04psZwWVKCfvwsH6OsACcbWafNYWLPK1fLjxDUtg0dpOwaz.',
     nombres = 'Leonardo',
     primer_apellido = 'Delgado',

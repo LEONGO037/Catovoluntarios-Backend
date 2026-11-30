@@ -87,6 +87,13 @@ export class NotificacionesService {
   }
 
   async documentoValidado(manager: EntityManager, documento: DocumentoVoluntarioEntity) {
+    const destinatario = await manager.findOne(UserEntity, {
+      select: { id: true, rol: true },
+      where: { id: documento.userId },
+    });
+    if (!destinatario || destinatario.rol === Role.ADMIN_PASTORAL) {
+      return;
+    }
     const estado = documento.estado.toLowerCase();
     const detalle = documento.observacionesValidacion;
     await manager.insert(NotificacionEntity, {

@@ -81,4 +81,20 @@ export class UsersController {
       user,
     };
   }
+
+  /**
+   * Asignación o cambio directo de Proyecto Receptor a un Catolíder
+   */
+  @Patch(':id/assign-project')
+  @Roles(Role.ADMIN_PASTORAL)
+  async assignProject(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { proyectoId: number | null; tipo?: string },
+  ) {
+    const user = await this.usersService.assignProjectToCatolider(id, body.proyectoId ?? null, body.tipo);
+    return {
+      message: 'Proyecto receptor asignado al Catolíder correctamente.',
+      user,
+    };
+  }
 }

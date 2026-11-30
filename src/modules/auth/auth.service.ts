@@ -38,6 +38,14 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales incorrectas o contraseña no válida');
     }
 
+    if (user.rol === Role.POSTULANTE || (user.rol as string) === 'INTERESADO') {
+      throw new UnauthorizedException(
+        'Tu postulación se encuentra registrada, pero el acceso al sistema solo se habilita una vez que seas aprobado como Catovoluntario.',
+      );
+    }
+
+    const proyectoInfo = await this.usersService.getProyectoAsignadoInfo(user);
+
     const payload = {
       sub: user.id,
       email: user.email,
@@ -62,6 +70,7 @@ export class AuthService {
         segundoApellido: user.segundoApellido,
         carrera: user.carrera,
         telefono: user.telefono,
+        ...proyectoInfo,
       },
     };
   }

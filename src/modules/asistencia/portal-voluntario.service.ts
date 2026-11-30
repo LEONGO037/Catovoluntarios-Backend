@@ -149,6 +149,25 @@ export class PortalVoluntarioService {
         horasHistoricas,
         faltanParaSiguiente: horasParaSiguienteNivel(horasHistoricas),
       },
+      semaforoActual: await (async () => {
+        if (!asignacion?.id) return null;
+        const rows = await this.registros.manager.query(
+          `SELECT color_semaforo, mes, anio, observaciones_desempeno
+           FROM reportes_semaforo
+           WHERE id_asignacion = $1
+           ORDER BY anio DESC, id DESC
+           LIMIT 1`,
+          [asignacion.id],
+        );
+        const row = rows?.[0];
+        if (!row) return null;
+        return {
+          color: row.color_semaforo,
+          mes: row.mes,
+          anio: Number(row.anio),
+          observaciones: row.observaciones_desempeno ?? '',
+        };
+      })(),
       asistenciasRecientes: registros.slice(0, 8).map((r) => this.asistencia.vista(r)),
       pasajes: await this.pasajesPorMes(registros, todas),
     };

@@ -16,6 +16,12 @@ export class UserEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 30, unique: true })
   ci: string;
 
+  @Column({ type: 'varchar', length: 10, nullable: true, name: 'ci_complemento' })
+  ciComplemento?: string;
+
+  @Column({ type: 'varchar', length: 10, nullable: true, name: 'ci_expedido' })
+  ciExpedido?: string;
+
   @Index({ unique: true })
   @Column({ type: 'varchar', length: 150, unique: true })
   email: string;

@@ -3,9 +3,10 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { AlmacenamientoLocalService } from '../../simulados-m03/almacenamiento-local.service';
 import { LecturasExternasService } from '../../simulados-m03/lecturas-externas.service';
 import {
@@ -18,7 +19,7 @@ import {
   EvaluacionPsicologicaEntity,
   SubdimensionesEsre,
 } from './entities/evaluacion-psicologica.entity';
-import { EstadoCitaEntrevista } from './enums/entrevistas.enums';
+import { DictamenPsicologico, EstadoCitaEntrevista } from './enums/entrevistas.enums';
 import { aPostulanteCita } from './entrevistas.service';
 import {
   EvaluacionListado,
@@ -50,7 +51,23 @@ export class PsicologiaService {
     private readonly entrevistas: Repository<EntrevistaEntity>,
     private readonly lecturas: LecturasExternasService,
     private readonly almacenamiento: AlmacenamientoLocalService,
+    @Optional()
+    @InjectDataSource()
+    private readonly dataSource?: DataSource,
   ) {}
+
+  private async habilitarUsuarioSiAprobado(postulacionId: number, dictamen: DictamenPsicologico) {
+    if (dictamen !== DictamenPsicologico.APROBADO || !this.dataSource) return;
+    await this.dataSource.query(
+      `UPDATE usuarios u
+          SET rol = 'VOLUNTARIO'
+         FROM postulaciones p
+        WHERE p.id = $1
+          AND p.user_id = u.id
+          AND u.rol IN ('POSTULANTE', 'INTERESADO')`,
+      [postulacionId],
+    );
+  }
 
   /** Postulantes de la gestión que ya asistieron a su entrevista. */
   async listarPostulantes(semestre?: string): Promise<PostulanteEvaluable[]> {
@@ -133,7 +150,9 @@ export class PsicologiaService {
       observacionesConfidenciales: dto.observacionesConfidenciales ?? null,
       informePdfUrl: referencia,
     });
-    return this.aVista(await this.evaluaciones.save(evaluacion));
+    const guardada = await this.evaluaciones.save(evaluacion);
+    await this.habilitarUsuarioSiAprobado(dto.postulacionId, dto.dictamen);
+    return this.aVista(guardada);
   }
 
   async actualizar(
@@ -160,7 +179,9 @@ export class PsicologiaService {
       evaluacion.observacionesConfidenciales = dto.observacionesConfidenciales;
     }
     evaluacion.subdimensionesEsre = this.subdimensiones(dto, evaluacion.subdimensionesEsre);
-    return this.aVista(await this.evaluaciones.save(evaluacion));
+    const guardada = await this.evaluaciones.save(evaluacion);
+    await this.habilitarUsuarioSiAprobado(guardada.postulacionId, guardada.dictamen);
+    return this.aVista(guardada);
   }
 
   async leerInforme(id: number): Promise<{ contenido: Buffer; nombre: string }> {

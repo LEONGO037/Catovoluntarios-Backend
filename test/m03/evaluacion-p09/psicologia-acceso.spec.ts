@@ -7,8 +7,8 @@ import { PsicologiaController } from '../../../src/modules/entrevistas/psicologi
 describe('Acceso a P-09 — solo Administración Pastoral (unitarias)', () => {
   const reflector = new Reflector();
 
-  it('el controlador de psicología exige exactamente el rol ADMIN_PASTORAL', () => {
-    expect(reflector.get(ROLES_KEY, PsicologiaController)).toEqual([Role.ADMIN_PASTORAL]);
+  it('el controlador de psicología permite el acceso a ADMIN_PASTORAL y CATOLIDER', () => {
+    expect(reflector.get(ROLES_KEY, PsicologiaController)).toEqual([Role.ADMIN_PASTORAL, Role.CATOLIDER]);
   });
 
   it('ningún endpoint de psicología abre el acceso a otros roles', () => {
@@ -17,7 +17,7 @@ describe('Acceso a P-09 — solo Administración Pastoral (unitarias)', () => {
     for (const metodo of metodos) {
       const manejador = PsicologiaController.prototype[metodo as keyof PsicologiaController] as () => unknown;
       const roles = reflector.getAllAndOverride<Role[]>(ROLES_KEY, [manejador, PsicologiaController]);
-      expect({ metodo, roles }).toEqual({ metodo, roles: [Role.ADMIN_PASTORAL] });
+      expect({ metodo, roles }).toEqual({ metodo, roles: [Role.ADMIN_PASTORAL, Role.CATOLIDER] });
     }
   });
 });

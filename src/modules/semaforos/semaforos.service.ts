@@ -1,4 +1,9 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ReporteSemaforoEntity } from './entities/reporte-semaforo.entity';
@@ -6,10 +11,15 @@ import { PremioHistoricoEntity } from './entities/premio-historico.entity';
 import { EvaluacionProyectoEntity } from './entities/evaluacion-proyecto.entity';
 import { CertificadoFundacionEntity } from './entities/certificado-fundacion.entity';
 import { UserEntity } from '../users/entities/user.entity';
-import { AsignacionUbicacionEntity } from '../ubicacion/entities/asignacion-ubicacion.entity';
+import {
+  AsignacionUbicacionEntity,
+  EstadoAsignacion,
+} from '../ubicacion/entities/asignacion-ubicacion.entity';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
 import { StorageService } from '../storage/storage.service';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
+import { Role } from '../../common/enums/role.enum';
+import { EstadoAsistencia } from '../asistencia/entities/registro-asistencia.entity';
 import { CreateReporteSemaforoDto } from './dtos/create-reporte-semaforo.dto';
 import { CreatePremioHistoricoDto } from './dtos/create-premio-historico.dto';
 import { CreateFeedbackProyectoDto } from './dtos/create-feedback-proyecto.dto';
@@ -48,6 +58,7 @@ export interface VoluntarioRankingItem {
   score: number;
   merito: string;
   aprobadoRetiro: boolean;
+  premios?: string[];
 }
 
 @Injectable()
@@ -447,14 +458,17 @@ export class SemaforosService {
     podio: VoluntarioRankingItem[];
     rankingCompleto: VoluntarioRankingItem[];
   }> {
-    const usuarios = await this.userRepo.find({
-      relations: {
-        asignaciones: {
-          proyecto: true,
-          semaforos: true,
+    const [usuarios, todosPremios] = await Promise.all([
+      this.userRepo.find({
+        relations: {
+          asignaciones: {
+            proyecto: true,
+            semaforos: true,
+          },
         },
-      },
-    });
+      }),
+      this.premioRepo.find({ where: { semestre } }),
+    ]);
 
     // Algoritmo Oficial RF-22:
     // Score = (Horas_Semestre * 0.4) + (Semaforos_Morados * 15) + (Eval_Institucion * 5) + (Bonus_SuperPro: 10)
@@ -467,7 +481,7 @@ export class SemaforosService {
         ? asig.asistencias.reduce((sum, ast) => sum + (Number(ast.horasCalculadas) || 0), 0)
         : 0;
       const evalInst = asig ? 5 : 0;
-      const nivel: 'JUNIOR' | 'PRO' | 'SUPER_PRO' = horas >= 50 ? 'SUPER_PRO' : (horas >= 40 ? 'PRO' : 'JUNIOR');
+      const nivel: 'JUNIOR' | 'PRO' | 'SUPER_PRO' = horas >= 60 ? 'SUPER_PRO' : (horas >= 40 ? 'PRO' : 'JUNIOR');
       const bonusSuperPro = nivel === 'SUPER_PRO' ? 10 : 0;
 
       const score = parseFloat(
@@ -475,6 +489,7 @@ export class SemaforosService {
       );
 
       const nombreCompleto = `${user.nombres} ${user.primerApellido} ${user.segundoApellido || ''}`.trim();
+      const premios = todosPremios.filter((p) => p.idUsuario === user.id).map((p) => p.nombrePremio);
 
       return {
         posicion: 0,
@@ -493,6 +508,7 @@ export class SemaforosService {
             ? 'Destacada participación, calidez y compromiso pastoral en su proyecto receptor.'
             : 'Participación en actividades y jornadas de servicio solidario.',
         aprobadoRetiro: score >= 85,
+        premios,
       };
     });
 
@@ -740,6 +756,117 @@ La Paz, ${fechaEmision}.`;
   // 4. CERTIFICADOS DE FUNDACIÓN (Subidos por Proyecto Receptor)
   // =========================================================================
 
+  async obtenerPanelReceptorCertificados(
+    usuarioId: number,
+    semestre: string = '2/2026',
+    proyectoIdParam?: number,
+  ) {
+    const actor = await this.userRepo.findOne({ where: { id: usuarioId } });
+    if (!actor) {
+      throw new NotFoundException('Usuario autenticado no encontrado');
+    }
+
+    const esAdmin = actor.rol === Role.ADMIN_PASTORAL;
+    const proyectosRaw = esAdmin
+      ? await this.proyectoRepo.find({
+          relations: { institucion: true },
+          order: { nombre_proyecto: 'ASC' },
+        })
+      : [];
+    const proyectosDisponibles = proyectosRaw.map((p) => ({
+      id: p.id,
+      nombreProyecto: p.nombreProyecto,
+      institucionMatriz: p.institucion?.nombre_institucion || p.nombreProyecto,
+      semestre: p.semestre,
+    }));
+
+    const proyectoId = esAdmin
+      ? proyectoIdParam || actor.proyectoReceptorAsignadoId || proyectosDisponibles[0]?.id
+      : actor.proyectoReceptorAsignadoId;
+
+    if (!proyectoId) {
+      return {
+        semestre,
+        proyecto: null,
+        proyectosDisponibles,
+        voluntarios: [],
+      };
+    }
+
+    const proyecto = await this.proyectoRepo.findOne({
+      where: { id: proyectoId },
+      relations: { institucion: true },
+    });
+    if (!proyecto) {
+      throw new NotFoundException(`Proyecto receptor con ID ${proyectoId} no encontrado`);
+    }
+
+    const asignaciones = await this.asignacionRepo.find({
+      where: { idProyecto: proyectoId, estado: EstadoAsignacion.ACTIVO, activo: true },
+      relations: { usuario: true, asistencias: true },
+      order: { id: 'ASC' },
+    });
+
+    const certificados = await this.certificadoFundacionRepo.find({
+      where: { idProyecto: proyectoId, semestre },
+      relations: { usuarioSubidor: true },
+      order: { id: 'DESC' },
+    });
+
+    const certPorUsuario = new Map<number, CertificadoFundacionEntity>();
+    for (const cert of certificados) {
+      if (!certPorUsuario.has(cert.idUsuario)) {
+        certPorUsuario.set(cert.idUsuario, cert);
+      }
+    }
+
+    const voluntarios = asignaciones
+      .flatMap((a) => {
+        const volUser = a.usuario;
+        if (!volUser || volUser.rol !== Role.VOLUNTARIO) return [];
+        const horasCumplidas = Number(
+          (a.asistencias || [])
+            .filter((reg) => reg.estadoAprobacion !== EstadoAsistencia.OBSERVADO_CATOLIDER)
+            .reduce((acc, reg) => acc + Number(reg.horasCalculadas || 0), 0)
+            .toFixed(2),
+        );
+        const cert = certPorUsuario.get(a.idUsuario) || null;
+        return [
+          {
+            asignacionId: a.id,
+            usuarioId: a.idUsuario,
+            nombreCompleto: `${volUser.nombres} ${volUser.primerApellido} ${volUser.segundoApellido || ''}`.trim(),
+            ci: volUser.ci,
+            carrera: volUser.carrera,
+            horasCumplidas,
+            certificado: cert
+              ? {
+                  id: cert.id,
+                  urlPdf: cert.urlPdf,
+                  nombreArchivo: cert.nombreArchivo,
+                  semestre: cert.semestre,
+                  observaciones: cert.observaciones || '',
+                  createdAt: cert.createdAt,
+                  updatedAt: cert.updatedAt,
+                }
+              : null,
+          },
+        ];
+      });
+
+    return {
+      semestre,
+      proyecto: {
+        id: proyecto.id,
+        nombreProyecto: proyecto.nombreProyecto,
+        institucionMatriz: proyecto.institucion?.nombre_institucion || proyecto.nombreProyecto,
+        semestre: proyecto.semestre,
+      },
+      proyectosDisponibles,
+      voluntarios,
+    };
+  }
+
   async subirCertificadoFundacion(
     file: Express.Multer.File,
     proyectoId: number,
@@ -749,12 +876,39 @@ La Paz, ${fechaEmision}.`;
     observaciones?: string,
   ): Promise<CertificadoFundacionEntity> {
     if (!file) {
-      throw new BadRequestException('Se requiere el archivo PDF o imagen del certificado de la fundación');
+      throw new BadRequestException('Se requiere el archivo PDF del certificado de la institución');
     }
 
-    const proyecto = await this.proyectoRepo.findOne({ where: { id: proyectoId } });
+    const esPdf =
+      file.mimetype === 'application/pdf' ||
+      (file.originalname || '').toLowerCase().endsWith('.pdf');
+    if (!esPdf) {
+      throw new BadRequestException(
+        'El certificado de la institución externa debe subirse exclusivamente en formato PDF (.pdf)',
+      );
+    }
+
+    let proyectoIdFinal = proyectoId;
+    if (subidoPor) {
+      const actor = await this.userRepo.findOne({ where: { id: subidoPor } });
+      if (actor && (actor.rol === Role.ENCARGADO_RECEPTOR || actor.rol === Role.SUPERVISOR_CENTRO)) {
+        if (!actor.proyectoReceptorAsignadoId) {
+          throw new ForbiddenException('Tu cuenta de encargado receptor no tiene un proyecto asignado');
+        }
+        if (proyectoIdFinal && proyectoIdFinal !== actor.proyectoReceptorAsignadoId) {
+          throw new ForbiddenException('Solo puedes subir certificados para los catovoluntarios de tu proyecto asignado');
+        }
+        proyectoIdFinal = actor.proyectoReceptorAsignadoId;
+      }
+    }
+
+    if (!proyectoIdFinal) {
+      throw new BadRequestException('Se requiere el proyecto receptor para registrar el certificado');
+    }
+
+    const proyecto = await this.proyectoRepo.findOne({ where: { id: proyectoIdFinal } });
     if (!proyecto) {
-      throw new NotFoundException(`Proyecto receptor con ID ${proyectoId} no encontrado`);
+      throw new NotFoundException(`Proyecto receptor con ID ${proyectoIdFinal} no encontrado`);
     }
 
     const usuario = await this.userRepo.findOne({ where: { id: usuarioId } });
@@ -762,21 +916,30 @@ La Paz, ${fechaEmision}.`;
       throw new NotFoundException(`Voluntario con ID ${usuarioId} no encontrado`);
     }
 
+    const asignacionActiva = await this.asignacionRepo.findOne({
+      where: { idProyecto: proyectoIdFinal, idUsuario: usuarioId, estado: EstadoAsignacion.ACTIVO, activo: true },
+    });
+    if (!asignacionActiva) {
+      throw new BadRequestException(
+        'El catovoluntario seleccionado no pertenece actualmente a este proyecto receptor',
+      );
+    }
+
     // Subir a Storage (Cloudflare R2 o uploads local)
     const uploadResult = await this.storageService.uploadFile(file, 'certificados-fundacion');
 
     let cert = await this.certificadoFundacionRepo.findOne({
-      where: { idProyecto: proyectoId, idUsuario: usuarioId, semestre },
+      where: { idProyecto: proyectoIdFinal, idUsuario: usuarioId, semestre },
     });
 
     if (cert) {
       cert.urlPdf = uploadResult.url;
       cert.nombreArchivo = file.originalname;
       if (subidoPor) cert.subidoPor = subidoPor;
-      if (observaciones) cert.observaciones = observaciones;
+      if (observaciones !== undefined) cert.observaciones = observaciones;
     } else {
       cert = this.certificadoFundacionRepo.create({
-        idProyecto: proyectoId,
+        idProyecto: proyectoIdFinal,
         idUsuario: usuarioId,
         semestre,
         urlPdf: uploadResult.url,

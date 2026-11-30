@@ -88,7 +88,7 @@ export class SemaforosController {
     return await this.semaforosService.obtenerPremiosPorUsuario(usuarioId);
   }
 
-  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.VOLUNTARIO)
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   @Get('base-madre/ranking')
   async obtenerRanking(@Query('semestre') semestre?: string) {
     return await this.semaforosService.obtenerRankingDestacados(semestre);
@@ -157,20 +157,37 @@ export class SemaforosController {
   // =========================================================================
 
   @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO)
+  @Get('certificados/fundacion/mi-proyecto')
+  async obtenerMiProyectoCertificadosFundacion(
+    @CurrentUser() user: any,
+    @Query('semestre') semestre?: string,
+    @Query('proyectoId') proyectoId?: string,
+  ) {
+    const userId = user?.sub || user?.id;
+    const pId = proyectoId ? parseInt(proyectoId, 10) : undefined;
+    return await this.semaforosService.obtenerPanelReceptorCertificados(
+      userId,
+      semestre || '2/2026',
+      Number.isFinite(pId) ? pId : undefined,
+    );
+  }
+
+  @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO)
   @Post('certificados/fundacion/upload')
   @UseInterceptors(FileInterceptor('file'))
   async subirCertificadoFundacion(
     @UploadedFile() file: Express.Multer.File,
-    @Body('proyectoId', ParseIntPipe) proyectoId: number,
+    @Body('proyectoId') proyectoIdRaw: string,
     @Body('usuarioId', ParseIntPipe) usuarioId: number,
     @Body('semestre') semestre?: string,
     @Body('observaciones') observaciones?: string,
     @CurrentUser() user?: any,
   ) {
     const subidoPor = user?.sub || user?.id;
+    const proyectoId = proyectoIdRaw ? parseInt(proyectoIdRaw, 10) : 0;
     return await this.semaforosService.subirCertificadoFundacion(
       file,
-      proyectoId,
+      Number.isFinite(proyectoId) ? proyectoId : 0,
       usuarioId,
       semestre || '2/2026',
       subidoPor,
