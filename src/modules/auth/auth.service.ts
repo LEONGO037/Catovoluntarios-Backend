@@ -10,6 +10,9 @@ import { LoginDto } from './dtos/login.dto';
 import { ForgotPasswordDto } from './dtos/forgot-password.dto';
 import { ResetPasswordDto } from './dtos/reset-password.dto';
 import { RegisterDto } from './dtos/register.dto';
+import { ChangeInitialPasswordDto } from './dtos/change-initial-password.dto';
+import { UpdatePerfilDto } from './dtos/update-perfil.dto';
+import { ChangePasswordDto } from './dtos/change-password.dto';
 import { Role } from '../../common/enums/role.enum';
 import * as bcrypt from 'bcryptjs';
 
@@ -70,6 +73,8 @@ export class AuthService {
         segundoApellido: user.segundoApellido,
         carrera: user.carrera,
         telefono: user.telefono,
+        direccion: user.direccion,
+        debeCambiarPassword: Boolean(user.debeCambiarPassword),
         ...proyectoInfo,
       },
     };
@@ -128,6 +133,112 @@ export class AuthService {
     return {
       success: true,
       message: 'Contraseña actualizada exitosamente. Ahora puedes iniciar sesión con tu nueva clave.',
+    };
+  }
+
+  async cambiarPasswordInicial(userId: number, dto: ChangeInitialPasswordDto) {
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new UnauthorizedException('Usuario no encontrado.');
+    }
+
+    const coincideActual = await bcrypt.compare(dto.passwordActual, user.passwordHash);
+    if (!coincideActual) {
+      throw new BadRequestException('La contraseña temporal actual no es correcta.');
+    }
+
+    if (dto.passwordActual === dto.nuevaPassword) {
+      throw new BadRequestException(
+        'La nueva contraseña debe ser diferente a tu contraseña temporal.',
+      );
+    }
+
+    await this.usersService.updatePassword(user.id, dto.nuevaPassword);
+
+    return {
+      success: true,
+      debeCambiarPassword: false,
+      message: 'Tu contraseña personal ha sido actualizada. Ya puedes usar el sistema normalmente.',
+    };
+  }
+
+  async obtenerMiPerfil(userId: number) {
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new UnauthorizedException('Usuario no encontrado.');
+    }
+    const proyectoInfo = await this.usersService.getProyectoAsignadoInfo(user);
+
+    return {
+      id: user.id,
+      tipoDocumento: user.tipoDocumento,
+      ci: user.ci,
+      ciComplemento: user.ciComplemento ?? '',
+      ciExpedido: user.ciExpedido ?? '',
+      email: user.email,
+      rol: user.rol,
+      nombres: user.nombres,
+      primerApellido: user.primerApellido,
+      segundoApellido: user.segundoApellido ?? '',
+      telefono: user.telefono ?? '',
+      direccion: user.direccion ?? '',
+      carrera: user.carrera ?? '',
+      debeCambiarPassword: Boolean(user.debeCambiarPassword),
+      ...proyectoInfo,
+    };
+  }
+
+  async actualizarMiPerfil(userId: number, dto: UpdatePerfilDto) {
+    const actualizado = await this.usersService.updatePerfil(userId, dto);
+    const proyectoInfo = await this.usersService.getProyectoAsignadoInfo(actualizado);
+
+    return {
+      success: true,
+      message: 'Datos personales actualizados correctamente.',
+      user: {
+        id: actualizado.id,
+        ci: actualizado.ci,
+        email: actualizado.email,
+        rol: actualizado.rol,
+        nombres: actualizado.nombres,
+        primerApellido: actualizado.primerApellido,
+        segundoApellido: actualizado.segundoApellido ?? '',
+        carrera: actualizado.carrera ?? '',
+        telefono: actualizado.telefono ?? '',
+        direccion: actualizado.direccion ?? '',
+        debeCambiarPassword: Boolean(actualizado.debeCambiarPassword),
+        ...proyectoInfo,
+      },
+    };
+  }
+
+  async cambiarPassword(userId: number, dto: ChangePasswordDto) {
+    const user = await this.usersService.findById(userId);
+    if (!user) {
+      throw new UnauthorizedException('Usuario no encontrado.');
+    }
+
+    const coincideActual = await bcrypt.compare(dto.passwordActual, user.passwordHash);
+    if (!coincideActual) {
+      throw new BadRequestException('La contraseña anterior no es correcta.');
+    }
+
+    if (dto.nuevaPassword !== dto.confirmacionPassword) {
+      throw new BadRequestException('Las dos nuevas contraseñas no coinciden.');
+    }
+
+    if (dto.passwordActual === dto.nuevaPassword) {
+      throw new BadRequestException(
+        'La nueva contraseña debe ser diferente a tu contraseña anterior.',
+      );
+    }
+
+    await this.usersService.updatePassword(user.id, dto.nuevaPassword);
+
+    return {
+      success: true,
+      debeCambiarPassword: false,
+      message: 'Contraseña actualizada correctamente.',
     };
   }
 

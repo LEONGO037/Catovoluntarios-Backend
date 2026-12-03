@@ -33,15 +33,49 @@ export class GestionesService {
     });
   }
 
-  async obtenerOpciones(): Promise<{ opciones: string[]; activa: string }> {
+  async obtenerOpciones(): Promise<{
+    opciones: string[];
+    activa: string;
+    ubicacionFinalizada: boolean;
+    ubicacionFinalizadaPorCodigo: Record<string, boolean>;
+  }> {
     const gestiones = await this.listar();
     if (!gestiones.length) {
-      return { opciones: ['2/2026'], activa: '2/2026' };
+      return {
+        opciones: ['2/2026'],
+        activa: '2/2026',
+        ubicacionFinalizada: false,
+        ubicacionFinalizadaPorCodigo: { '2/2026': false },
+      };
     }
 
     const opciones = gestiones.map((g) => g.codigo);
-    const activa = gestiones.find((g) => g.activo)?.codigo ?? opciones[0];
-    return { opciones, activa };
+    const gestionActiva = gestiones.find((g) => g.activo) ?? gestiones[0];
+    const ubicacionFinalizadaPorCodigo: Record<string, boolean> = {};
+    for (const g of gestiones) {
+      ubicacionFinalizadaPorCodigo[g.codigo] = Boolean(g.ubicacionFinalizada);
+    }
+
+    return {
+      opciones,
+      activa: gestionActiva.codigo,
+      ubicacionFinalizada: Boolean(gestionActiva.ubicacionFinalizada),
+      ubicacionFinalizadaPorCodigo,
+    };
+  }
+
+  async obtenerActiva(): Promise<SemestreEntity | null> {
+    const gestiones = await this.semestreRepo.find({
+      order: { activo: 'DESC', fechaInicio: 'DESC', id: 'DESC' },
+    });
+    return gestiones.find((g) => g.activo) ?? gestiones[0] ?? null;
+  }
+
+  async estaUbicacionFinalizada(codigoSemestre?: string): Promise<boolean> {
+    const gestion = codigoSemestre
+      ? await this.semestreRepo.findOne({ where: { codigo: codigoSemestre } })
+      : await this.obtenerActiva();
+    return Boolean(gestion?.ubicacionFinalizada);
   }
 
   async obtenerConvocatoriaActual(): Promise<ConvocatoriaActualResponse> {
@@ -175,6 +209,9 @@ export class GestionesService {
           ? { convocatoriaActiva: dto.convocatoriaActiva }
           : {}),
         ...(dto.activo !== undefined ? { activo: dto.activo } : {}),
+        ...(dto.ubicacionFinalizada !== undefined
+          ? { ubicacionFinalizada: dto.ubicacionFinalizada }
+          : {}),
       });
 
       return repo.save(actual);
@@ -193,6 +230,24 @@ export class GestionesService {
       gestion.activo = true;
       return repo.save(gestion);
     });
+  }
+
+  async finalizarUbicacion(id: number): Promise<SemestreEntity> {
+    const gestion = await this.semestreRepo.findOne({ where: { id } });
+    if (!gestion) {
+      throw new NotFoundException(`No se encontró la gestión con id ${id}`);
+    }
+    gestion.ubicacionFinalizada = true;
+    return this.semestreRepo.save(gestion);
+  }
+
+  async reabrirUbicacion(id: number): Promise<SemestreEntity> {
+    const gestion = await this.semestreRepo.findOne({ where: { id } });
+    if (!gestion) {
+      throw new NotFoundException(`No se encontró la gestión con id ${id}`);
+    }
+    gestion.ubicacionFinalizada = false;
+    return this.semestreRepo.save(gestion);
   }
 
   private validarRangosFechas(

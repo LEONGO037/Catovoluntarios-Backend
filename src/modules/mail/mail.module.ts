@@ -3,7 +3,10 @@ import { MailService } from './mail.service';
 
 @Global()
 @Module({
-  providers: [MailService],
-  exports: [MailService],
+  providers: [
+    MailService,
+    { provide: 'MAIL_SERVICE', useExisting: MailService },
+  ],
+  exports: [MailService, 'MAIL_SERVICE'],
 })
 export class MailModule {}

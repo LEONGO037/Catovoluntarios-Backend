@@ -396,6 +396,54 @@ export class UsersService implements OnModuleInit {
   async updatePassword(id: number, plainPassword: string): Promise<void> {
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(plainPassword, salt);
-    await this.usersRepository.update(id, { passwordHash });
+    await this.usersRepository.update(id, {
+      passwordHash,
+      debeCambiarPassword: false,
+    });
+  }
+
+  async setTemporalPassword(id: number, plainPassword: string): Promise<void> {
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(plainPassword, salt);
+    await this.usersRepository.update(id, {
+      passwordHash,
+      debeCambiarPassword: true,
+    });
+  }
+
+  async updatePerfil(
+    id: number,
+    data: {
+      nombres: string;
+      primerApellido: string;
+      segundoApellido?: string;
+      email: string;
+      telefono?: string;
+      direccion?: string;
+    },
+  ): Promise<UserEntity> {
+    const usuario = await this.findById(id);
+    if (!usuario) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    const emailNormalizado = data.email.trim().toLowerCase();
+    if (emailNormalizado !== usuario.email.toLowerCase()) {
+      const existente = await this.usersRepository.findOne({
+        where: { email: emailNormalizado },
+      });
+      if (existente && existente.id !== id) {
+        throw new ConflictException('Ese correo electrónico ya está registrado por otro usuario.');
+      }
+    }
+
+    usuario.nombres = data.nombres.trim();
+    usuario.primerApellido = data.primerApellido.trim();
+    usuario.segundoApellido = data.segundoApellido?.trim() || undefined;
+    usuario.email = emailNormalizado;
+    usuario.telefono = data.telefono?.trim() || undefined;
+    usuario.direccion = data.direccion?.trim() || undefined;
+
+    return this.usersRepository.save(usuario);
   }
 }

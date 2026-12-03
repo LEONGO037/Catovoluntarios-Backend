@@ -1,0 +1,92 @@
+import { Repository } from 'typeorm';
+import { Role } from '../../common/enums/role.enum';
+import type { MailService } from '../mail/mail.service';
+import { UserEntity } from '../users/entities/user.entity';
+import { NotificacionEntity } from './notificacion.entity';
+import { NotificacionesService } from './notificaciones.service';
+
+describe('NotificacionesService - eventos M01', () => {
+  const notificacionesRepo = {
+    insert: jest.fn(async () => ({})),
+    find: jest.fn(async () => []),
+    update: jest.fn(async () => ({ affected: 1 })),
+  };
+  const usersRepo = {
+    find: jest.fn(async () => [{ id: 1, rol: Role.ADMIN_PASTORAL, activo: true }]),
+    update: jest.fn(async () => ({ affected: 1 })),
+  };
+  const mailService = {
+    sendBienvenidaVoluntarioEmail: jest.fn(async () => true),
+  };
+
+  const service = new NotificacionesService(
+    notificacionesRepo as unknown as Repository<NotificacionEntity>,
+    usersRepo as unknown as Repository<UserEntity>,
+    mailService as unknown as MailService,
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('solicitudCertificadoCreada notifica a ADMIN_PASTORAL con enlace a /certificados', async () => {
+    await service.solicitudCertificadoCreada({
+      voluntarioNombre: 'Camila Álvarez',
+      rolSolicitante: Role.VOLUNTARIO,
+      proyectoNombre: 'Alpacoma',
+      semestre: '2/2026',
+    });
+
+    expect(notificacionesRepo.insert).toHaveBeenCalledWith([
+      expect.objectContaining({
+        userId: 1,
+        tipo: 'SOLICITUD_CERTIFICADO',
+        enlaceDestino: '/certificados',
+      }),
+    ]);
+  });
+
+  it('informeProyectoEnviado notifica a ADMIN_PASTORAL con enlace a /informes-proyectos', async () => {
+    await service.informeProyectoEnviado({
+      proyectoNombre: 'Hogar San José',
+      supervisorNombre: 'Carlos Perez',
+      continuaConvenio: true,
+      semestre: '2/2026',
+    });
+
+    expect(notificacionesRepo.insert).toHaveBeenCalledWith([
+      expect.objectContaining({
+        userId: 1,
+        tipo: 'INFORME_PROYECTO',
+        enlaceDestino: '/informes-proyectos',
+      }),
+    ]);
+  });
+
+  it('altaCatovoluntarioAprobada marca debeCambiarPassword, inserta notificación y envía correo', async () => {
+    const res = await service.altaCatovoluntarioAprobada({
+      userId: 55,
+      email: 'postulante@ucb.edu.bo',
+      nombres: 'Lucía',
+      semestre: '2/2026',
+      passwordTemporal: 'Temp1234!',
+      observado: false,
+    });
+
+    expect(usersRepo.update).toHaveBeenCalledWith(55, { debeCambiarPassword: true });
+    expect(notificacionesRepo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 55,
+        tipo: 'ALTA_CATOVOLUNTARIO',
+        enlaceDestino: '/portal-voluntario',
+      }),
+    );
+    expect(mailService.sendBienvenidaVoluntarioEmail).toHaveBeenCalledWith({
+      email: 'postulante@ucb.edu.bo',
+      nombres: 'Lucía',
+      passwordTemporal: 'Temp1234!',
+      observado: false,
+    });
+    expect(res).toEqual({ notificado: true, correoEnviado: true });
+  });
+});

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { Role } from '../../common/enums/role.enum';
@@ -7,6 +7,7 @@ import {
   EstadoDocumento,
   TipoDocumento,
 } from '../documentos/entities/documento-voluntario.entity';
+import type { MailService } from '../mail/mail.service';
 import { UserEntity } from '../users/entities/user.entity';
 import {
   AsignacionUbicacionEntity,
@@ -30,6 +31,9 @@ export class NotificacionesService {
     private readonly notificaciones: Repository<NotificacionEntity>,
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    @Optional()
+    @Inject('MAIL_SERVICE')
+    private readonly mailService?: MailService,
   ) {}
 
   async documentosEnviados(
@@ -81,7 +85,10 @@ export class NotificacionesService {
         titulo: 'Documentos pendientes de revisión',
         mensaje: `${nombre} envió ${nombresDocumentos} para revisión en la gestión ${semestre}.`,
         tipo: 'DOCUMENTOS_ENVIADOS',
-        enlaceDestino: rol === Role.ADMIN_PASTORAL ? '/validacion-documental' : null,
+        enlaceDestino:
+          rol === Role.ADMIN_PASTORAL || rol === Role.CATOLIDER
+            ? '/validacion-documental'
+            : null,
       })),
     );
   }
@@ -173,6 +180,94 @@ export class NotificacionesService {
       tipo: 'PREMIO_OTORGADO',
       enlaceDestino: '/podio',
     });
+  }
+
+  async solicitudCertificadoCreada(datos: {
+    voluntarioNombre: string;
+    rolSolicitante?: string;
+    proyectoNombre?: string;
+    semestre: string;
+  }) {
+    const admins = await this.users.find({
+      where: { rol: Role.ADMIN_PASTORAL, activo: true },
+    });
+    if (!admins.length) return;
+
+    const proyectoTxt = datos.proyectoNombre ? ` del proyecto "${datos.proyectoNombre}"` : '';
+    const rolTxt = datos.rolSolicitante === Role.CATOLIDER ? 'Catolíder' : 'Catovoluntario';
+
+    await this.notificaciones.insert(
+      admins.map((admin) => ({
+        userId: admin.id,
+        semestre: datos.semestre,
+        titulo: 'Nueva Solicitud de Certificado Oficial',
+        mensaje: `${datos.voluntarioNombre} (${rolTxt}${proyectoTxt}) solicitó su certificado oficial de Pastoral para la gestión ${datos.semestre}.`,
+        tipo: 'SOLICITUD_CERTIFICADO',
+        enlaceDestino: '/certificados',
+      })),
+    );
+  }
+
+  async informeProyectoEnviado(datos: {
+    proyectoNombre: string;
+    supervisorNombre?: string;
+    continuaConvenio?: boolean;
+    semestre: string;
+  }) {
+    const admins = await this.users.find({
+      where: { rol: Role.ADMIN_PASTORAL, activo: true },
+    });
+    if (!admins.length) return;
+
+    const supervisorTxt = datos.supervisorNombre ? ` (${datos.supervisorNombre})` : '';
+    const continuidadTxt =
+      datos.continuaConvenio === true
+        ? ' Solicita continuar el próximo semestre.'
+        : datos.continuaConvenio === false
+          ? ' Indicó no continuar el próximo semestre.'
+          : '';
+
+    await this.notificaciones.insert(
+      admins.map((admin) => ({
+        userId: admin.id,
+        semestre: datos.semestre,
+        titulo: 'Informe de Proyecto Receptor Recibido',
+        mensaje: `El encargado del proyecto "${datos.proyectoNombre}"${supervisorTxt} envió su informe semestral (${datos.semestre}).${continuidadTxt}`,
+        tipo: 'INFORME_PROYECTO',
+        enlaceDestino: '/informes-proyectos',
+      })),
+    );
+  }
+
+  async altaCatovoluntarioAprobada(datos: {
+    userId: number;
+    email: string;
+    nombres: string;
+    semestre: string;
+    passwordTemporal: string;
+    observado?: boolean;
+  }): Promise<{ notificado: boolean; correoEnviado: boolean }> {
+    await this.users.update(datos.userId, { debeCambiarPassword: true });
+
+    await this.notificaciones.insert({
+      userId: datos.userId,
+      semestre: datos.semestre,
+      titulo: '¡Bienvenido/a a Catovoluntarios UCB!',
+      mensaje: `Tu cuenta de Catovoluntario fue habilitada para la gestión ${datos.semestre}. Revisa tu correo para ver tu contraseña temporal y cámbiala en tu primer ingreso.`,
+      tipo: 'ALTA_CATOVOLUNTARIO',
+      enlaceDestino: '/portal-voluntario',
+    });
+
+    const correoEnviado = this.mailService
+      ? await this.mailService.sendBienvenidaVoluntarioEmail({
+          email: datos.email,
+          nombres: datos.nombres,
+          passwordTemporal: datos.passwordTemporal,
+          observado: datos.observado,
+        })
+      : false;
+
+    return { notificado: true, correoEnviado };
   }
 
   listar(userId: number, semestre?: string) {

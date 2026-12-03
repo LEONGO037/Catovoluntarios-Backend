@@ -62,6 +62,9 @@ export class UserEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 20, nullable: true })
   telefono?: string;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  direccion?: string;
+
   @Column({ type: 'varchar', length: 150, nullable: true })
   carrera?: string;
 
@@ -70,6 +73,9 @@ export class UserEntity extends BaseEntity {
 
   @Column({ type: 'boolean', default: true })
   activo: boolean;
+
+  @Column({ type: 'boolean', default: false, name: 'debe_cambiar_password' })
+  debeCambiarPassword: boolean;
 
   // Campos específicos de liderazgo semestral (M02 - P-06B)
   @Column({ type: 'boolean', default: false, name: 'es_catolider_vigente' })

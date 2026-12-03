@@ -40,6 +40,18 @@ export class GestionesController {
     return this.gestionesService.obtenerOpciones();
   }
 
+  @Get('activa')
+  @Roles(
+    Role.ADMIN_PASTORAL,
+    Role.CATOLIDER,
+    Role.VOLUNTARIO,
+    Role.ENCARGADO_RECEPTOR,
+    Role.POSTULANTE,
+  )
+  obtenerActiva() {
+    return this.gestionesService.obtenerActiva();
+  }
+
   @Get()
   @Roles(Role.ADMIN_PASTORAL)
   listar() {
@@ -62,5 +74,17 @@ export class GestionesController {
   @Roles(Role.ADMIN_PASTORAL)
   activar(@Param('id', ParseIntPipe) id: number) {
     return this.gestionesService.activar(id);
+  }
+
+  @Post(':id/finalizar-ubicacion')
+  @Roles(Role.ADMIN_PASTORAL)
+  finalizarUbicacion(@Param('id', ParseIntPipe) id: number) {
+    return this.gestionesService.finalizarUbicacion(id);
+  }
+
+  @Post(':id/reabrir-ubicacion')
+  @Roles(Role.ADMIN_PASTORAL)
+  reabrirUbicacion(@Param('id', ParseIntPipe) id: number) {
+    return this.gestionesService.reabrirUbicacion(id);
   }
 }

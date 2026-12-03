@@ -216,6 +216,7 @@ CREATE TABLE semestres (
     fecha_fin_convocatoria DATE,
     convocatoria_activa BOOLEAN DEFAULT FALSE NOT NULL,
     activo BOOLEAN DEFAULT FALSE NOT NULL,
+    ubicacion_finalizada BOOLEAN DEFAULT FALSE NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
@@ -236,9 +237,11 @@ CREATE TABLE usuarios (
     segundo_apellido VARCHAR(100),
     rol rol_usuario_enum DEFAULT 'POSTULANTE' NOT NULL,
     telefono VARCHAR(20),
+    direccion VARCHAR(255),
     carrera VARCHAR(150),
     semestre_ingreso VARCHAR(20) DEFAULT '2/2026',
     activo BOOLEAN DEFAULT TRUE NOT NULL,
+    debe_cambiar_password BOOLEAN DEFAULT FALSE NOT NULL,
     es_catolider_vigente BOOLEAN DEFAULT FALSE NOT NULL,
     semestre_liderazgo VARCHAR(20),
     modalidad_liderazgo VARCHAR(100),

@@ -114,7 +114,7 @@ export class SemaforosController {
     return await this.semaforosService.obtenerFeedbackProyecto(id, semestre);
   }
 
-  @Roles(Role.ADMIN_PASTORAL, Role.VOLUNTARIO)
+  @Roles(Role.ADMIN_PASTORAL, Role.VOLUNTARIO, Role.CATOLIDER)
   @Get('certificados/plantilla-datos/:usuarioId')
   async generarPlantillaCertificado(
     @Param('usuarioId', ParseIntPipe) usuarioId: number,
@@ -123,7 +123,7 @@ export class SemaforosController {
     return await this.semaforosService.generarPlantillaCertificado(usuarioId, semestre);
   }
 
-  @Roles(Role.ADMIN_PASTORAL, Role.VOLUNTARIO)
+  @Roles(Role.ADMIN_PASTORAL, Role.VOLUNTARIO, Role.CATOLIDER)
   @Get('certificados/oficial/:usuarioId')
   async obtenerCertificadoOficial(
     @Param('usuarioId', ParseIntPipe) usuarioId: number,
@@ -204,7 +204,7 @@ export class SemaforosController {
     return await this.semaforosService.obtenerCertificadosFundacionPorProyecto(proyectoId, semestre);
   }
 
-  @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO, Role.VOLUNTARIO)
+  @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO, Role.VOLUNTARIO, Role.CATOLIDER)
   @Get('certificados/fundacion/usuario/:usuarioId')
   async obtenerCertificadosFundacionUsuario(
     @Param('usuarioId', ParseIntPipe) usuarioId: number,

@@ -35,6 +35,9 @@ export class SemestreEntity {
   @Column({ type: 'boolean', default: false })
   activo: boolean;
 
+  @Column({ name: 'ubicacion_finalizada', type: 'boolean', default: false })
+  ubicacionFinalizada: boolean;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

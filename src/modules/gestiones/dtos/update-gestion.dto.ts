@@ -35,4 +35,8 @@ export class UpdateGestionDto {
   @IsOptional()
   @IsBoolean()
   activo?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  ubicacionFinalizada?: boolean;
 }
