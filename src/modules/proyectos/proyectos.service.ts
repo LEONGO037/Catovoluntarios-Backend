@@ -7,9 +7,17 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
-import { ProyectoReceptorEntity } from './entities/proyecto-receptor.entity';
+import {
+  HorarioAtencionProyecto,
+  ModalidadAsistencia,
+  ProyectoReceptorEntity,
+} from './entities/proyecto-receptor.entity';
 import { InstitucionEntity } from './entities/institucion.entity';
-import { CreateProyectoReceptorDto } from './dto/create-proyecto-receptor.dto';
+import {
+  CreateProyectoReceptorDto,
+  normalizarDiaSemana,
+  normalizarModalidadAsistencia,
+} from './dto/create-proyecto-receptor.dto';
 import { UpdateProyectoReceptorDto } from './dto/update-proyecto-receptor.dto';
 import { FilterProyectoDto } from './dto/filter-proyecto.dto';
 import { ReactivarProyectoDto } from './dto/reactivar-proyecto.dto';
@@ -39,7 +47,12 @@ export interface ProyectoConOcupacion {
   cupo_maximo_voluntarios: number;
   catolider_titular_id: number | null;
   catolider_aprendiz_id: number | null;
+  horarios_disponibles: HorarioAtencionProyecto[];
+  horariosDisponibles: HorarioAtencionProyecto[];
+  modalidad_asistencia: ModalidadAsistencia;
+  modalidadAsistencia: ModalidadAsistencia;
   activo: boolean;
+  cupo_ocupado: number;
   total_asignados_activos: number;
   cupos_disponibles: number;
   porcentaje_ocupacion: number;
@@ -58,7 +71,7 @@ export class ProyectosService {
     private readonly asignacionRepository: Repository<AsignacionUbicacionEntity>,
     @Optional()
     private readonly dataSource?: DataSource,
-  ) { }
+  ) {}
 
   async obtenerGestionActiva(
     semestreParam?: string,
@@ -87,6 +100,63 @@ export class ProyectosService {
     return '2/2026';
   }
 
+  private parseHorarios(raw: unknown): HorarioAtencionProyecto[] {
+    if (!raw) return [];
+    let arr: unknown[] = [];
+    if (Array.isArray(raw)) {
+      arr = raw;
+    } else if (typeof raw === 'string') {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) arr = parsed;
+      } catch {
+        return [];
+      }
+    }
+    return arr.filter(
+      (item): item is HorarioAtencionProyecto =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as HorarioAtencionProyecto).dia === 'string' &&
+        typeof (item as HorarioAtencionProyecto).horaInicio === 'string' &&
+        typeof (item as HorarioAtencionProyecto).horaFin === 'string',
+    );
+  }
+
+  private normalizarYValidarHorarios(
+    horarios?: HorarioAtencionProyecto[],
+  ): HorarioAtencionProyecto[] {
+    if (!horarios || horarios.length === 0) return [];
+    return horarios.map((h) => {
+      const diaNormalizado = String(normalizarDiaSemana(h.dia)).trim();
+      const horaInicio = String(h.horaInicio || '').trim();
+      const horaFin = String(h.horaFin || '').trim();
+      if (!horaInicio || !horaFin || horaInicio >= horaFin) {
+        throw new BadRequestException(
+          `Rango horario inválido para ${diaNormalizado}: horaInicio (${horaInicio}) debe ser menor que horaFin (${horaFin})`,
+        );
+      }
+      return {
+        dia: diaNormalizado,
+        horaInicio,
+        horaFin,
+      };
+    });
+  }
+
+  private resolverModalidad(
+    snake?: ModalidadAsistencia,
+    camel?: ModalidadAsistencia,
+    fallback: ModalidadAsistencia = ModalidadAsistencia.DIGITAL,
+  ): ModalidadAsistencia {
+    const raw = snake ?? camel;
+    if (!raw) return fallback;
+    const norm = normalizarModalidadAsistencia(raw);
+    return norm === ModalidadAsistencia.MANUAL
+      ? ModalidadAsistencia.MANUAL
+      : ModalidadAsistencia.DIGITAL;
+  }
+
   private mapProyectoConOcupacion(
     p: ProyectoReceptorEntity,
     activos: number,
@@ -96,6 +166,8 @@ export class ProyectosService {
       p.cupo_maximo_voluntarios > 0
         ? Number(((activos / p.cupo_maximo_voluntarios) * 100).toFixed(2))
         : 0;
+    const horarios = this.parseHorarios(p.horarios_disponibles);
+    const modalidad = p.modalidad_asistencia || ModalidadAsistencia.DIGITAL;
 
     return {
       id: p.id,
@@ -118,7 +190,12 @@ export class ProyectosService {
       cupo_maximo_voluntarios: p.cupo_maximo_voluntarios,
       catolider_titular_id: p.catolider_titular_id ?? null,
       catolider_aprendiz_id: p.catolider_aprendiz_id ?? null,
+      horarios_disponibles: horarios,
+      horariosDisponibles: horarios,
+      modalidad_asistencia: modalidad,
+      modalidadAsistencia: modalidad,
       activo: p.activo,
+      cupo_ocupado: activos,
       total_asignados_activos: activos,
       cupos_disponibles: cuposDisponibles,
       porcentaje_ocupacion: porcentaje,
@@ -202,8 +279,7 @@ export class ProyectosService {
 
     const direccion =
       createDto.direccion_exacta ?? institucion.direccion_exacta;
-    const zona =
-      createDto.macrodistrito_zona ?? institucion.macrodistrito_zona;
+    const zona = createDto.macrodistrito_zona ?? institucion.macrodistrito_zona;
     const supervisor =
       createDto.nombre_supervisor_centro ??
       institucion.nombre_supervisor_centro;
@@ -219,6 +295,18 @@ export class ProyectosService {
       createDto.fecha_fin_convenio ??
       institucion.fecha_fin_convenio ??
       undefined;
+
+    const horariosEntrada =
+      createDto.horarios_disponibles ?? createDto.horariosDisponibles;
+    const horariosDisponibles =
+      horariosEntrada !== undefined
+        ? this.normalizarYValidarHorarios(horariosEntrada)
+        : [];
+    const modalidadAsistencia = this.resolverModalidad(
+      createDto.modalidad_asistencia,
+      createDto.modalidadAsistencia,
+      ModalidadAsistencia.DIGITAL,
+    );
 
     const nuevoProyecto = this.proyectoRepository.create({
       id_institucion: institucion.id,
@@ -239,6 +327,8 @@ export class ProyectosService {
       cupoOcupado: 0,
       catolider_titular_id: createDto.catolider_titular_id ?? null,
       catolider_aprendiz_id: createDto.catolider_aprendiz_id ?? null,
+      horarios_disponibles: horariosDisponibles,
+      modalidad_asistencia: modalidadAsistencia,
       activo: true,
     });
 
@@ -301,7 +391,7 @@ export class ProyectosService {
 
     if (filter.buscar) {
       queryBuilder.andWhere(
-        '(LOWER(proyecto.nombre_proyecto) LIKE LOWER(:buscar) OR LOWER(proyecto.supervisor_nombre) LIKE LOWER(:buscar) OR LOWER(COALESCE(institucion.nombre, \'\')) LIKE LOWER(:buscar))',
+        "(LOWER(proyecto.nombre_proyecto) LIKE LOWER(:buscar) OR LOWER(proyecto.supervisor_nombre) LIKE LOWER(:buscar) OR LOWER(COALESCE(institucion.nombre, '')) LIKE LOWER(:buscar))",
         { buscar: `%${filter.buscar}%` },
       );
     }
@@ -328,8 +418,7 @@ export class ProyectosService {
       total,
       page,
       limit,
-      semestre_activo:
-        semestreFiltro || (await this.obtenerGestionActiva()),
+      semestre_activo: semestreFiltro || (await this.obtenerGestionActiva()),
     };
   }
 
@@ -462,7 +551,26 @@ export class ProyectosService {
       }
     }
 
-    Object.assign(proyecto, updateDto);
+    const horariosUpdate =
+      updateDto.horarios_disponibles ?? updateDto.horariosDisponibles;
+    const horariosValidados =
+      horariosUpdate !== undefined
+        ? this.normalizarYValidarHorarios(horariosUpdate)
+        : undefined;
+
+    const {
+      horariosDisponibles: _hd,
+      horarios_disponibles: _hs,
+      modalidadAsistencia: _ma,
+      modalidad_asistencia: _ms,
+      ...restUpdateDto
+    } = updateDto;
+    void _hd;
+    void _hs;
+    void _ma;
+    void _ms;
+
+    Object.assign(proyecto, restUpdateDto);
     proyecto.semestre = semestreObjetivo;
     proyecto.id_institucion = idInstitucionObjetivo;
     if (updateDto.nombre_proyecto) {
@@ -482,6 +590,19 @@ export class ProyectosService {
     }
     if (updateDto.activo !== undefined) {
       proyecto.activo = updateDto.activo;
+    }
+    if (horariosValidados !== undefined) {
+      proyecto.horarios_disponibles = horariosValidados;
+    }
+    if (
+      updateDto.modalidad_asistencia !== undefined ||
+      updateDto.modalidadAsistencia !== undefined
+    ) {
+      proyecto.modalidad_asistencia = this.resolverModalidad(
+        updateDto.modalidad_asistencia,
+        updateDto.modalidadAsistencia,
+        proyecto.modalidad_asistencia || ModalidadAsistencia.DIGITAL,
+      );
     }
 
     return await this.proyectoRepository.save(proyecto);
@@ -505,6 +626,16 @@ export class ProyectosService {
       dto.semestre,
       dto.gestion,
     );
+
+    const horariosReactivarRaw =
+      dto.horarios_disponibles ?? dto.horariosDisponibles;
+    const horariosReactivar =
+      horariosReactivarRaw !== undefined
+        ? this.normalizarYValidarHorarios(horariosReactivarRaw)
+        : undefined;
+    const tieneModalidadDto =
+      dto.modalidad_asistencia !== undefined ||
+      dto.modalidadAsistencia !== undefined;
 
     if (origen.semestre === semestreDestino) {
       if (origen.institucion && !origen.institucion.activo) {
@@ -534,6 +665,16 @@ export class ProyectosService {
       if (dto.catolider_aprendiz_id !== undefined) {
         origen.catolider_aprendiz_id = dto.catolider_aprendiz_id;
       }
+      if (horariosReactivar !== undefined) {
+        origen.horarios_disponibles = horariosReactivar;
+      }
+      if (tieneModalidadDto) {
+        origen.modalidad_asistencia = this.resolverModalidad(
+          dto.modalidad_asistencia,
+          dto.modalidadAsistencia,
+          origen.modalidad_asistencia || ModalidadAsistencia.DIGITAL,
+        );
+      }
 
       return await this.proyectoRepository.save(origen);
     }
@@ -558,6 +699,17 @@ export class ProyectosService {
         }
         if (dto.monto_pasaje_fijo !== undefined) {
           existenteDestino.monto_pasaje_por_dia = Number(dto.monto_pasaje_fijo);
+        }
+        if (horariosReactivar !== undefined) {
+          existenteDestino.horarios_disponibles = horariosReactivar;
+        }
+        if (tieneModalidadDto) {
+          existenteDestino.modalidad_asistencia = this.resolverModalidad(
+            dto.modalidad_asistencia,
+            dto.modalidadAsistencia,
+            existenteDestino.modalidad_asistencia ||
+              ModalidadAsistencia.DIGITAL,
+          );
         }
         return await this.proyectoRepository.save(existenteDestino);
       }
@@ -605,6 +757,15 @@ export class ProyectosService {
         dto.catolider_aprendiz_id !== undefined
           ? dto.catolider_aprendiz_id
           : null,
+      horarios_disponibles:
+        horariosReactivar ?? this.parseHorarios(origen.horarios_disponibles),
+      modalidad_asistencia: tieneModalidadDto
+        ? this.resolverModalidad(
+            dto.modalidad_asistencia,
+            dto.modalidadAsistencia,
+            ModalidadAsistencia.DIGITAL,
+          )
+        : origen.modalidad_asistencia || ModalidadAsistencia.DIGITAL,
       activo: true,
     });
 

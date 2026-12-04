@@ -5,15 +5,78 @@ import {
   IsDateString,
   IsNumber,
   IsInt,
+  IsArray,
+  IsEnum,
+  Matches,
   Min,
   IsOptional,
   Validate,
   ValidateIf,
+  ValidateNested,
   ValidationArguments,
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import { ModalidadAsistencia } from '../entities/proyecto-receptor.entity';
+
+const FORMATO_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const DIAS_CANONICOS: Record<string, string> = {
+  lunes: 'Lunes',
+  martes: 'Martes',
+  miercoles: 'Miércoles',
+  jueves: 'Jueves',
+  viernes: 'Viernes',
+  sabado: 'Sábado',
+  domingo: 'Domingo',
+};
+
+export function normalizarDiaSemana(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const sinAcentos = value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return DIAS_CANONICOS[sinAcentos] ?? value.trim();
+}
+
+export function normalizarModalidadAsistencia(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  return value.trim().toUpperCase();
+}
+
+@ValidatorConstraint({ name: 'isValidDayOfWeek', async: false })
+export class IsValidDayConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    if (typeof value !== 'string') return false;
+    const sinAcentos = value
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return Boolean(DIAS_CANONICOS[sinAcentos]);
+  }
+
+  defaultMessage(args: ValidationArguments) {
+    return `${args.property} debe ser un día válido entre Lunes y Domingo`;
+  }
+}
+
+export class HorarioProyectoDto {
+  @Transform(({ value }: { value: unknown }) => normalizarDiaSemana(value))
+  @IsString()
+  @IsNotEmpty()
+  @Validate(IsValidDayConstraint)
+  dia: string;
+
+  @Matches(FORMATO_HORA, { message: 'horaInicio debe tener el formato HH:mm' })
+  horaInicio: string;
+
+  @Matches(FORMATO_HORA, { message: 'horaFin debe tener el formato HH:mm' })
+  horaFin: string;
+}
 
 @ValidatorConstraint({ name: 'isFixedFareWithoutArbitraryCents', async: false })
 export class IsFixedFareConstraint implements ValidatorConstraintInterface {
@@ -127,4 +190,34 @@ export class CreateProyectoReceptorDto {
   @Type(() => Number)
   @IsInt()
   catolider_aprendiz_id?: number | null;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HorarioProyectoDto)
+  horarios_disponibles?: HorarioProyectoDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HorarioProyectoDto)
+  horariosDisponibles?: HorarioProyectoDto[];
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    normalizarModalidadAsistencia(value),
+  )
+  @IsEnum(ModalidadAsistencia, {
+    message: 'modalidad_asistencia debe ser DIGITAL o MANUAL',
+  })
+  modalidad_asistencia?: ModalidadAsistencia;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    normalizarModalidadAsistencia(value),
+  )
+  @IsEnum(ModalidadAsistencia, {
+    message: 'modalidadAsistencia debe ser DIGITAL o MANUAL',
+  })
+  modalidadAsistencia?: ModalidadAsistencia;
 }

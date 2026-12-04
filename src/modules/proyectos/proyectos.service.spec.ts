@@ -5,8 +5,13 @@ import {
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { ProyectosService } from './proyectos.service';
-import { ProyectoReceptorEntity } from './entities/proyecto-receptor.entity';
+import {
+  ModalidadAsistencia,
+  ProyectoReceptorEntity,
+} from './entities/proyecto-receptor.entity';
 import { InstitucionEntity } from './entities/institucion.entity';
 import { AsignacionUbicacionEntity } from '../ubicacion/entities/asignacion-ubicacion.entity';
 import { CreateProyectoReceptorDto } from './dto/create-proyecto-receptor.dto';
@@ -75,6 +80,10 @@ describe('ProyectosService', () => {
     cupo_maximo_voluntarios: 15,
     catolider_titular_id: 1,
     catolider_aprendiz_id: 2,
+    horarios_disponibles: [
+      { dia: 'Lunes', horaInicio: '14:00', horaFin: '18:00' },
+    ],
+    modalidad_asistencia: ModalidadAsistencia.DIGITAL,
     activo: true,
     asignaciones: [],
     createdAt: new Date(),
@@ -200,13 +209,75 @@ describe('ProyectosService', () => {
     expect(res.semestre).toBe('2/2026');
     expect(res.cupo_maximo_voluntarios).toBe(15);
     expect(res.total_asignados_activos).toBe(6);
+    expect(res.cupo_ocupado).toBe(6);
     expect(res.cupos_disponibles).toBe(9);
     expect(res.porcentaje_ocupacion).toBe(40.0);
     expect(res.monto_pasaje_fijo).toBe(10);
+    expect(res.horarios_disponibles).toEqual([
+      { dia: 'Lunes', horaInicio: '14:00', horaFin: '18:00' },
+    ]);
+    expect(res.modalidad_asistencia).toBe(ModalidadAsistencia.DIGITAL);
+    expect(res.modalidadAsistencia).toBe(ModalidadAsistencia.DIGITAL);
     const countCalls = asignacionRepo.count.mock.calls as [
       [{ where: { semestre: string } }],
     ];
     expect(countCalls[0][0].where.semestre).toBe('2/2026');
+  });
+
+  it('debe registrar y validar horariosDisponibles y modalidadAsistencia al crear y actualizar', async () => {
+    const dtoValido = plainToInstance(CreateProyectoReceptorDto, {
+      id_institucion: 1,
+      semestre: '2/2026',
+      nombre_proyecto: 'Centro Día',
+      poblacion_objetivo: 'Niñez',
+      actividades_semestre_actual: 'Talleres lúdicos',
+      monto_pasaje_fijo: 12,
+      cupo_maximo_voluntarios: 10,
+      horariosDisponibles: [
+        { dia: 'miercoles', horaInicio: '14:00', horaFin: '18:00' },
+      ],
+      modalidadAsistencia: 'manual',
+    });
+    const errores = await validate(dtoValido);
+    expect(errores.length).toBe(0);
+
+    proyectoRepo.findOne.mockResolvedValue(null);
+    const creado = await service.create(dtoValido);
+    expect(creado.horarios_disponibles).toEqual([
+      { dia: 'Miércoles', horaInicio: '14:00', horaFin: '18:00' },
+    ]);
+    expect(creado.modalidad_asistencia).toBe(ModalidadAsistencia.MANUAL);
+
+    proyectoRepo.findOne.mockResolvedValue({ ...mockProyecto });
+    const actualizado = await service.update(1, {
+      horariosDisponibles: [
+        { dia: 'Sabado', horaInicio: '08:30', horaFin: '12:30' },
+      ],
+      modalidadAsistencia: ModalidadAsistencia.MANUAL,
+    });
+    expect(actualizado.horarios_disponibles).toEqual([
+      { dia: 'Sábado', horaInicio: '08:30', horaFin: '12:30' },
+    ]);
+    expect(actualizado.modalidad_asistencia).toBe(ModalidadAsistencia.MANUAL);
+  });
+
+  it('debe rechazar un rango horario invalido donde horaInicio >= horaFin', async () => {
+    proyectoRepo.findOne.mockResolvedValue(null);
+
+    await expect(
+      service.create({
+        id_institucion: 1,
+        semestre: '2/2026',
+        nombre_proyecto: 'Proyecto Inválido',
+        poblacion_objetivo: 'General',
+        actividades_semestre_actual: 'Apoyo',
+        monto_pasaje_fijo: 10,
+        cupo_maximo_voluntarios: 10,
+        horariosDisponibles: [
+          { dia: 'Lunes', horaInicio: '18:00', horaFin: '14:00' },
+        ],
+      }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('debe clonar y reactivar un proyecto hacia una nueva gestion manteniendo la misma institucion', async () => {

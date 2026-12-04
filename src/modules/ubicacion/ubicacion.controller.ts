@@ -18,6 +18,7 @@ import { NotificacionQueryDto } from './dto/notificacion-query.dto';
 import { UpdateEstadoDocumentalDto } from './dto/update-estado-documental.dto';
 import { FilterHistorialReasignacionesDto } from './dto/filter-historial-reasignaciones.dto';
 import { FilterGestionDto } from './dto/filter-gestion.dto';
+import { BajaAbandonoDto } from './dto/baja-abandono.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -34,6 +35,38 @@ export class UbicacionController {
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   getPostulantesAdmitidos(@Query() filter: FilterPostulantesAdmitidosDto) {
     return this.ubicacionService.getPostulantesAdmitidosSinUbicar(filter);
+  }
+
+  @Get('disponibles')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  getDisponibles(@Query() filter: FilterPostulantesAdmitidosDto) {
+    return this.ubicacionService.getPostulantesAdmitidosSinUbicar(filter);
+  }
+
+  @Get('disponibles/:idUsuario/detalle')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  getDetalleDisponible(
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
+    @Query() filter: FilterGestionDto,
+  ) {
+    return this.ubicacionService.getDetallePostulanteUbicacion(
+      idUsuario,
+      filter.semestre,
+      filter.gestion,
+    );
+  }
+
+  @Get('postulantes/:idUsuario/detalle')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  getDetallePostulante(
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
+    @Query() filter: FilterGestionDto,
+  ) {
+    return this.ubicacionService.getDetallePostulanteUbicacion(
+      idUsuario,
+      filter.semestre,
+      filter.gestion,
+    );
   }
 
   @Get('proyectos/:idProyecto/voluntarios')
@@ -72,9 +105,43 @@ export class UbicacionController {
   }
 
   @Delete('asignaciones/:id')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  bajaUbicacion(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('motivo') motivo?: string,
+    @GetUser() user?: RequestUser,
+  ) {
+    return this.ubicacionService.bajaUbicacion(id, motivo, user);
+  }
+
+  @Delete('desasignar/:id')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  desasignarUbicacion(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('motivo') motivo?: string,
+    @GetUser() user?: RequestUser,
+  ) {
+    return this.ubicacionService.bajaUbicacion(id, motivo, user);
+  }
+
+  @Post('asignaciones/:id/baja-abandono')
   @Roles(Role.ADMIN_PASTORAL)
-  bajaUbicacion(@Param('id', ParseIntPipe) id: number) {
-    return this.ubicacionService.bajaUbicacion(id);
+  bajaPorAbandonoPost(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: BajaAbandonoDto,
+    @GetUser() user?: RequestUser,
+  ) {
+    return this.ubicacionService.registrarBajaPorAbandono(id, dto, user?.id);
+  }
+
+  @Patch('asignaciones/:id/baja-abandono')
+  @Roles(Role.ADMIN_PASTORAL)
+  bajaPorAbandonoPatch(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: BajaAbandonoDto,
+    @GetUser() user?: RequestUser,
+  ) {
+    return this.ubicacionService.registrarBajaPorAbandono(id, dto, user?.id);
   }
 
   @Post('reasignar')

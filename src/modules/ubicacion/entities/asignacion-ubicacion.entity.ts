@@ -22,6 +22,7 @@ export enum EstadoAsignacion {
   ACTIVO = 'Activo',
   REASIGNADO = 'Reasignado',
   RETIRADO = 'Retirado',
+  ABANDONO = 'Abandono',
 }
 
 @Entity('asignaciones_ubicacion')
@@ -138,6 +139,50 @@ export class AsignacionUbicacionEntity {
 
   @Column({ type: 'boolean', default: true })
   activo: boolean;
+
+  @Column({ type: 'text', name: 'motivo_baja', nullable: true })
+  motivo_baja?: string | null;
+
+  get motivoBaja(): string | null | undefined {
+    return this.motivo_baja;
+  }
+  set motivoBaja(val: string | null | undefined) {
+    this.motivo_baja = val;
+  }
+
+  @Column({ type: 'text', name: 'observaciones_baja', nullable: true })
+  observaciones_baja?: string | null;
+
+  get observacionesBaja(): string | null | undefined {
+    return this.observaciones_baja;
+  }
+  set observacionesBaja(val: string | null | undefined) {
+    this.observaciones_baja = val;
+  }
+
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'fecha_baja',
+    nullable: true,
+  })
+  fecha_baja?: Date | null;
+
+  get fechaBaja(): Date | null | undefined {
+    return this.fecha_baja;
+  }
+  set fechaBaja(val: Date | null | undefined) {
+    this.fecha_baja = val;
+  }
+
+  @Column({ type: 'int', name: 'baja_registrada_por_id', nullable: true })
+  baja_registrada_por_id?: number | null;
+
+  get bajaRegistradaPorId(): number | null | undefined {
+    return this.baja_registrada_por_id;
+  }
+  set bajaRegistradaPorId(val: number | null | undefined) {
+    this.baja_registrada_por_id = val;
+  }
 
   @OneToMany(
     () => RegistroAsistenciaEntity,

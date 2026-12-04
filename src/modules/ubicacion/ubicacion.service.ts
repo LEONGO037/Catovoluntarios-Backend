@@ -31,6 +31,60 @@ import { ReasignarUbicacionDto } from './dto/reasignar-ubicacion.dto';
 import { FilterPostulantesAdmitidosDto } from './dto/filter-postulantes-admitidos.dto';
 import { NotificacionQueryDto } from './dto/notificacion-query.dto';
 import { FilterHistorialReasignacionesDto } from './dto/filter-historial-reasignaciones.dto';
+import { BajaAbandonoDto } from './dto/baja-abandono.dto';
+
+export interface HorarioEntrevistaResumen {
+  dia: string;
+  horaInicio: string;
+  horaFin: string;
+}
+
+export interface ResumenPostulacionUbicacion {
+  id: number;
+  codigoPostulacion: string;
+  semestre: string;
+  tipoRelacionUcb: string | null;
+  carrera: string;
+  unidadTrabajo: string | null;
+  zonaResidencia: string | null;
+  edadCalculada: number | null;
+  numeroMaterias: number;
+  tieneMateriasPesadas: boolean;
+  detalleMateriasPesadas: string | null;
+  actividadesExtracurriculares: number;
+  detalleActividades: string | null;
+  experienciaPrevia: boolean;
+  detalleExperiencia: string | null;
+  habilidadesDestacadas: string[];
+  habilidadesOtras: string | null;
+  conocimientoComputacion: boolean;
+  tresPalabrasPersonalidad: string[];
+  alergiasCondicionesMedicas: string | null;
+  poblacionesInteres: string[];
+  requiereAutorizacionPadres: boolean;
+  autorizacionPadresConfirmada: boolean;
+  estadoPostulacion: string;
+  observacionesPostulacion: string | null;
+}
+
+export interface ResumenEntrevistaUbicacion {
+  id: number;
+  fechaHoraProgramada: string | null;
+  estado: string;
+  catoliderId: number | null;
+  catoliderNombre: string | null;
+  aperturaReligiosaEscala: number | null;
+  proyectoReceptorSugeridoId: number | null;
+  proyectoSugeridoNombre: string | null;
+  observacionesMotivacion: string | null;
+  observacionesCompromiso: string | null;
+  observacionesTrabajoEquipo: string | null;
+  observacionesRecomendaciones: string | null;
+  dictamen: string | null;
+  manejoTransporte: string | null;
+  tiempoSemanal: string | null;
+  horariosDisponibles: HorarioEntrevistaResumen[];
+}
 
 export interface EstudianteDemografico {
   id_usuario: number;
@@ -38,9 +92,19 @@ export interface EstudianteDemografico {
   ci: string;
   celular: string;
   carrera: string;
-  edad: number;
+  edad: number | null;
   condicion: CondicionVoluntario;
   poblacion_sugerida: string;
+  poblacionesSugeridas: string[];
+  poblacionInteres: string[];
+  proyectoSugerido: string | null;
+  proyectoSugeridoId: number | null;
+  entrevistaId: number | null;
+  resumenEntrevista: ResumenEntrevistaUbicacion | null;
+  postulacionId: number | null;
+  resumenPostulacion: ResumenPostulacionUbicacion | null;
+  observadoPsicologia: boolean;
+  dictamenPsicologico: string | null;
 }
 
 export interface VoluntarioAsignadoDetalle {
@@ -51,7 +115,7 @@ export interface VoluntarioAsignadoDetalle {
   celular: string;
   carrera: string;
   condicion: CondicionVoluntario;
-  edad: number;
+  edad: number | null;
   horario_comprometido: string;
   poliza_validada: boolean;
   induccion_completada: boolean;
@@ -91,6 +155,67 @@ interface GestionActivaInfo {
   fechaInicio: Date | null;
 }
 
+interface DatosBasicosUsuario {
+  id_usuario: number;
+  nombre_completo: string;
+  ci: string;
+  celular: string;
+  carrera: string;
+}
+
+interface RawCandidatoRow {
+  user_id: number;
+  nombres: string | null;
+  primer_apellido: string | null;
+  segundo_apellido: string | null;
+  ci: string | null;
+  celular: string | null;
+  carrera: string | null;
+  postulacion_id: number | null;
+  codigo_postulacion: string | null;
+  postulacion_semestre: string | null;
+  tipo_relacion_ucb: string | null;
+  unidad_trabajo: string | null;
+  zona_residencia: string | null;
+  edad_real: number | string | null;
+  numero_materias: number | string | null;
+  tiene_materias_pesadas: boolean | null;
+  detalle_materias_pesadas: string | null;
+  actividades_extracurriculares: number | string | null;
+  detalle_actividades: string | null;
+  experiencia_voluntariado_previa: boolean | null;
+  detalle_experiencia: string | null;
+  habilidades_destacadas: unknown;
+  habilidades_otras: string | null;
+  conocimiento_computacion: boolean | null;
+  tres_palabras_personalidad: unknown;
+  alergias_condiciones_medicas: string | null;
+  poblaciones_interes: unknown;
+  requiere_autorizacion_padres: boolean | null;
+  autorizacion_padres_confirmada: boolean | null;
+  estado_postulacion: string | null;
+  observaciones_postulacion: string | null;
+  entrevista_id: number | null;
+  entrevista_catolider_id: number | null;
+  entrevista_catolider_nombre: string | null;
+  entrevista_fecha_hora: string | Date | null;
+  entrevista_estado: string | null;
+  apertura_religiosa_escala: number | string | null;
+  proyecto_receptor_sugerido_id: number | string | null;
+  proyecto_sugerido_nombre: string | null;
+  observaciones_motivacion: string | null;
+  observaciones_compromiso: string | null;
+  observaciones_trabajo_equipo: string | null;
+  observaciones_recomendaciones: string | null;
+  entrevista_dictamen: string | null;
+  manejo_transporte: string | null;
+  tiempo_semanal: string | null;
+  entrevista_horarios_disponibles: unknown;
+  dictamen_psicologico: string | null;
+  poblaciones_sugeridas: unknown;
+  asignaciones_previas: number | string | null;
+}
+
 const ETIQUETAS_MOTIVO: Record<string, string> = {
   [MotivoTraslado.CRUCE_MATERIAS]: 'Cruce con materias universitarias',
   [MotivoTraslado.DIFICULTAD_TRANSPORTE]: 'Dificultad de transporte/distancia',
@@ -100,131 +225,11 @@ const ETIQUETAS_MOTIVO: Record<string, string> = {
   [MotivoTraslado.OTRO]: 'Otro',
 };
 
+const MENSAJE_ETAPA_FINALIZADA =
+  'La etapa de ubicación ya fue finalizada por Administración Pastoral.';
+
 @Injectable()
 export class UbicacionService {
-  private readonly catalogoEstudiantes: EstudianteDemografico[] = [
-    {
-      id_usuario: 101,
-      nombre_completo: 'Valeria Nicole Morales Rios',
-      ci: '8492019',
-      celular: '77239102',
-      carrera: 'Ingeniería de Sistemas',
-      edad: 20,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'Niños y Primera Infancia',
-    },
-    {
-      id_usuario: 102,
-      nombre_completo: 'Carlos Eduardo Mendoza Silva',
-      ci: '7102948',
-      celular: '68102934',
-      carrera: 'Psicología',
-      edad: 22,
-      condicion: CondicionVoluntario.ANTIGUO,
-      poblacion_sugerida: 'Adultos Mayores',
-    },
-    {
-      id_usuario: 103,
-      nombre_completo: 'Mariana Sofia Alvarez Torrez',
-      ci: '9182304',
-      celular: '70619283',
-      carrera: 'Medicina',
-      edad: 21,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'Salud y Cuidados Paliativos',
-    },
-    {
-      id_usuario: 104,
-      nombre_completo: 'Rodrigo Javier Flores Quispe',
-      ci: '8392011',
-      celular: '75491028',
-      carrera: 'Derecho',
-      edad: 23,
-      condicion: CondicionVoluntario.ANTIGUO,
-      poblacion_sugerida: 'Adolescentes en Conflicto',
-    },
-    {
-      id_usuario: 105,
-      nombre_completo: 'Camila Andrea Gutierrez Paz',
-      ci: '6948201',
-      celular: '72039182',
-      carrera: 'Comunicación Social',
-      edad: 19,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'Apoyo Escolar y Lúdico',
-    },
-    {
-      id_usuario: 106,
-      nombre_completo: 'Mateo Sebastian Vargas Rojas',
-      ci: '7920194',
-      celular: '76291038',
-      carrera: 'Administración de Empresas',
-      edad: 22,
-      condicion: CondicionVoluntario.ANTIGUO,
-      poblacion_sugerida: 'Comedores Populares y Logística',
-    },
-    {
-      id_usuario: 107,
-      nombre_completo: 'Luciana Belen Ramos Castro',
-      ci: '9021847',
-      celular: '78910234',
-      carrera: 'Arquitectura',
-      edad: 21,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'Niños y Primera Infancia',
-    },
-    {
-      id_usuario: 108,
-      nombre_completo: 'Alejandro Gabriel Mamani Cruz',
-      ci: '8102938',
-      celular: '69018273',
-      carrera: 'Ingeniería Industrial',
-      edad: 24,
-      condicion: CondicionVoluntario.ANTIGUO,
-      poblacion_sugerida: 'Adultos Mayores',
-    },
-    {
-      id_usuario: 109,
-      nombre_completo: 'Daniela Fernanda Perez Ortiz',
-      ci: '7482910',
-      celular: '73019284',
-      carrera: 'Psicología',
-      edad: 20,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'Apoyo Psicosocial a Familias',
-    },
-    {
-      id_usuario: 110,
-      nombre_completo: 'Jorge Ignacio Chavez Pinto',
-      ci: '8910293',
-      celular: '71920384',
-      carrera: 'Ingeniería de Sistemas',
-      edad: 23,
-      condicion: CondicionVoluntario.ANTIGUO,
-      poblacion_sugerida: 'Talleres de Tecnología para Jóvenes',
-    },
-    {
-      id_usuario: 111,
-      nombre_completo: 'Natalia Eugenia Arce Beltran',
-      ci: '8291034',
-      celular: '77749102',
-      carrera: 'Medicina',
-      edad: 22,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'Salud y Cuidados Paliativos',
-    },
-    {
-      id_usuario: 112,
-      nombre_completo: 'Gabriel Andres Romero Luna',
-      ci: '9102837',
-      celular: '68920192',
-      carrera: 'Derecho',
-      edad: 21,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'Adolescentes en Conflicto',
-    },
-  ];
-
   constructor(
     @InjectRepository(AsignacionUbicacionEntity)
     private readonly asignacionRepository: Repository<AsignacionUbicacionEntity>,
@@ -247,6 +252,66 @@ export class UbicacionService {
     );
   }
 
+  private parseStringArray(value: unknown): string[] {
+    if (!value) return [];
+    if (Array.isArray(value)) {
+      return value
+        .map((item) => String(item).trim())
+        .filter((item) => item.length > 0);
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return [];
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed: unknown = JSON.parse(trimmed);
+          if (Array.isArray(parsed)) {
+            return parsed
+              .map((item) => String(item).trim())
+              .filter((item) => item.length > 0);
+          }
+        } catch {
+          // Continuar con separadores planos
+        }
+      }
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        return trimmed
+          .slice(1, -1)
+          .split(',')
+          .map((item) => item.replace(/^"(.*)"$/, '$1').trim())
+          .filter((item) => item.length > 0);
+      }
+      return trimmed
+        .split(/[,;]/)
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+    }
+    return [];
+  }
+
+  private parseHorariosEntrevista(value: unknown): HorarioEntrevistaResumen[] {
+    if (!value) return [];
+    let arr: unknown[] = [];
+    if (Array.isArray(value)) {
+      arr = value;
+    } else if (typeof value === 'string') {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        if (Array.isArray(parsed)) arr = parsed;
+      } catch {
+        return [];
+      }
+    }
+    return arr.filter(
+      (item): item is HorarioEntrevistaResumen =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as HorarioEntrevistaResumen).dia === 'string' &&
+        typeof (item as HorarioEntrevistaResumen).horaInicio === 'string' &&
+        typeof (item as HorarioEntrevistaResumen).horaFin === 'string',
+    );
+  }
+
   private async obtenerGestionActivaInfo(
     semestreParam?: string,
     gestionParam?: string,
@@ -259,8 +324,8 @@ export class UbicacionService {
       try {
         if (explicit) {
           const rows: { fecha_inicio?: string | Date }[] = await runner.query(
-            'SELECT fecha_inicio FROM semestres WHERE nombre ILIKE $1 ORDER BY fecha_inicio DESC LIMIT 1',
-            [`%${explicit}%`],
+            'SELECT fecha_inicio FROM semestres WHERE codigo = $1 OR nombre ILIKE $2 ORDER BY fecha_inicio DESC LIMIT 1',
+            [explicit, `%${explicit}%`],
           );
           const fechaInicio = rows?.[0]?.fecha_inicio
             ? new Date(rows[0].fecha_inicio)
@@ -274,18 +339,22 @@ export class UbicacionService {
           };
         }
 
-        const rows: { nombre?: string; fecha_inicio?: string | Date }[] =
-          await runner.query(
-            'SELECT nombre, fecha_inicio FROM semestres WHERE activo = TRUE ORDER BY fecha_inicio DESC LIMIT 1',
-          );
+        const rows: {
+          codigo?: string;
+          nombre?: string;
+          fecha_inicio?: string | Date;
+        }[] = await runner.query(
+          'SELECT codigo, nombre, fecha_inicio FROM semestres WHERE activo = TRUE ORDER BY fecha_inicio DESC LIMIT 1',
+        );
         const row = rows?.[0];
-        if (row?.nombre) {
-          const match = row.nombre.match(/[12]\/\d{4}/);
+        if (row?.codigo || row?.nombre) {
+          const match = row.nombre?.match(/[12]\/\d{4}/);
           const fechaInicio = row.fecha_inicio
             ? new Date(row.fecha_inicio)
             : null;
           return {
-            semestre: match ? match[0] : row.nombre.trim(),
+            semestre:
+              row.codigo?.trim() || (match ? match[0] : row.nombre!.trim()),
             fechaInicio:
               fechaInicio && !Number.isNaN(fechaInicio.getTime())
                 ? fechaInicio
@@ -303,22 +372,356 @@ export class UbicacionService {
     };
   }
 
-  private getDatosEstudiante(idUsuario: number): EstudianteDemografico {
-    const encontrado = this.catalogoEstudiantes.find(
-      (e) => e.id_usuario === idUsuario,
-    );
-    if (encontrado) return encontrado;
+  private async getDatosUsuario(
+    idUsuario: number,
+    runner?: EntityManager | DataSource,
+  ): Promise<DatosBasicosUsuario> {
+    const executor = runner ?? this.dataSource;
+    if (executor && typeof executor.query === 'function') {
+      try {
+        const rows: {
+          id: number;
+          nombres: string | null;
+          primer_apellido: string | null;
+          segundo_apellido: string | null;
+          ci: string | null;
+          telefono: string | null;
+          carrera: string | null;
+        }[] = await executor.query(
+          `SELECT id, nombres, primer_apellido, segundo_apellido, ci, telefono, carrera
+             FROM usuarios
+            WHERE id = $1
+            LIMIT 1`,
+          [idUsuario],
+        );
+        const u = rows?.[0];
+        if (u) {
+          const nombre = [u.nombres, u.primer_apellido, u.segundo_apellido]
+            .filter(Boolean)
+            .join(' ')
+            .trim();
+          return {
+            id_usuario: Number(u.id),
+            nombre_completo: nombre || `Voluntario #${idUsuario}`,
+            ci: u.ci || '',
+            celular: u.telefono || '',
+            carrera: u.carrera || 'Sin registrar',
+          };
+        }
+      } catch {
+        // Continuar con identificador neutro en entornos aislados
+      }
+    }
 
     return {
       id_usuario: idUsuario,
-      nombre_completo: `Voluntario UCB #${idUsuario}`,
-      ci: `CI-${idUsuario}`,
-      celular: '70000000',
-      carrera: 'Carrera General',
-      edad: 21,
-      condicion: CondicionVoluntario.NUEVO,
-      poblacion_sugerida: 'General',
+      nombre_completo: `Voluntario #${idUsuario}`,
+      ci: '',
+      celular: '',
+      carrera: 'Sin registrar',
     };
+  }
+
+  private async getEdadesUsuariosMap(
+    userIds: number[],
+  ): Promise<Map<number, number>> {
+    const mapa = new Map<number, number>();
+    if (
+      userIds.length === 0 ||
+      !this.dataSource ||
+      typeof this.dataSource.query !== 'function'
+    ) {
+      return mapa;
+    }
+
+    try {
+      const rows: { user_id: number; edad_real: number | string | null }[] =
+        await this.dataSource.query(
+          `SELECT DISTINCT ON (u.id)
+                  u.id AS user_id,
+                  COALESCE(
+                    p.edad_calculada,
+                    CASE
+                      WHEN pv.fecha_nacimiento IS NOT NULL
+                      THEN EXTRACT(YEAR FROM age(CURRENT_DATE, pv.fecha_nacimiento))::int
+                      ELSE NULL
+                    END
+                  ) AS edad_real
+             FROM usuarios u
+             LEFT JOIN postulaciones p ON p.user_id = u.id
+             LEFT JOIN perfiles_voluntario pv ON pv.user_id = u.id
+            WHERE u.id = ANY($1)
+            ORDER BY u.id ASC, p.id DESC NULLS LAST`,
+          [userIds],
+        );
+
+      for (const row of rows) {
+        if (row.edad_real !== null && row.edad_real !== undefined) {
+          mapa.set(Number(row.user_id), Number(row.edad_real));
+        }
+      }
+    } catch {
+      // Ignorar si las tablas relacionadas no existen en entorno aislado de pruebas
+    }
+
+    return mapa;
+  }
+
+  private mapearFilaCandidato(r: RawCandidatoRow): EstudianteDemografico {
+    const nombre = [r.nombres, r.primer_apellido, r.segundo_apellido]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+
+    const poblacionesSugeridas = this.parseStringArray(r.poblaciones_sugeridas);
+    const poblacionInteres = this.parseStringArray(r.poblaciones_interes);
+    const habilidadesDestacadas = this.parseStringArray(
+      r.habilidades_destacadas,
+    );
+    const tresPalabrasPersonalidad = this.parseStringArray(
+      r.tres_palabras_personalidad,
+    );
+
+    const edadCalculada =
+      r.edad_real !== null && r.edad_real !== undefined
+        ? Number(r.edad_real)
+        : null;
+
+    const postulacionId = r.postulacion_id ? Number(r.postulacion_id) : null;
+    const entrevistaId = r.entrevista_id ? Number(r.entrevista_id) : null;
+    const proyectoSugeridoId = r.proyecto_receptor_sugerido_id
+      ? Number(r.proyecto_receptor_sugerido_id)
+      : null;
+    const proyectoSugerido = r.proyecto_sugerido_nombre
+      ? String(r.proyecto_sugerido_nombre)
+      : null;
+
+    const dictamenPsicologico = r.dictamen_psicologico
+      ? String(r.dictamen_psicologico)
+      : null;
+    const observadoPsicologia = dictamenPsicologico === 'OBSERVADO';
+
+    const resumenPostulacion: ResumenPostulacionUbicacion | null = postulacionId
+      ? {
+          id: postulacionId,
+          codigoPostulacion: r.codigo_postulacion || '',
+          semestre: r.postulacion_semestre || '2/2026',
+          tipoRelacionUcb: r.tipo_relacion_ucb || null,
+          carrera: r.carrera || 'General',
+          unidadTrabajo: r.unidad_trabajo || null,
+          zonaResidencia: r.zona_residencia || null,
+          edadCalculada,
+          numeroMaterias: Number(r.numero_materias ?? 0),
+          tieneMateriasPesadas: Boolean(r.tiene_materias_pesadas),
+          detalleMateriasPesadas: r.detalle_materias_pesadas || null,
+          actividadesExtracurriculares: Number(
+            r.actividades_extracurriculares ?? 0,
+          ),
+          detalleActividades: r.detalle_actividades || null,
+          experienciaPrevia: Boolean(r.experiencia_voluntariado_previa),
+          detalleExperiencia: r.detalle_experiencia || null,
+          habilidadesDestacadas,
+          habilidadesOtras: r.habilidades_otras || null,
+          conocimientoComputacion: Boolean(r.conocimiento_computacion),
+          tresPalabrasPersonalidad,
+          alergiasCondicionesMedicas: r.alergias_condiciones_medicas || null,
+          poblacionesInteres: poblacionInteres,
+          requiereAutorizacionPadres: Boolean(r.requiere_autorizacion_padres),
+          autorizacionPadresConfirmada: Boolean(
+            r.autorizacion_padres_confirmada,
+          ),
+          estadoPostulacion: r.estado_postulacion || 'APTO_ENTREVISTA',
+          observacionesPostulacion: r.observaciones_postulacion || null,
+        }
+      : null;
+
+    const fechaEntrevista = r.entrevista_fecha_hora
+      ? new Date(r.entrevista_fecha_hora)
+      : null;
+    const resumenEntrevista: ResumenEntrevistaUbicacion | null = entrevistaId
+      ? {
+          id: entrevistaId,
+          fechaHoraProgramada:
+            fechaEntrevista && !Number.isNaN(fechaEntrevista.getTime())
+              ? fechaEntrevista.toISOString()
+              : null,
+          estado: r.entrevista_estado || 'PROGRAMADA',
+          catoliderId: r.entrevista_catolider_id
+            ? Number(r.entrevista_catolider_id)
+            : null,
+          catoliderNombre: r.entrevista_catolider_nombre?.trim() || null,
+          aperturaReligiosaEscala:
+            r.apertura_religiosa_escala !== null &&
+            r.apertura_religiosa_escala !== undefined
+              ? Number(r.apertura_religiosa_escala)
+              : null,
+          proyectoReceptorSugeridoId: proyectoSugeridoId,
+          proyectoSugeridoNombre: proyectoSugerido,
+          observacionesMotivacion: r.observaciones_motivacion || null,
+          observacionesCompromiso: r.observaciones_compromiso || null,
+          observacionesTrabajoEquipo: r.observaciones_trabajo_equipo || null,
+          observacionesRecomendaciones: r.observaciones_recomendaciones || null,
+          dictamen: r.entrevista_dictamen || null,
+          manejoTransporte: r.manejo_transporte || null,
+          tiempoSemanal: r.tiempo_semanal || null,
+          horariosDisponibles: this.parseHorariosEntrevista(
+            r.entrevista_horarios_disponibles,
+          ),
+        }
+      : null;
+
+    const poblacionSugeridaTexto =
+      poblacionesSugeridas.length > 0
+        ? poblacionesSugeridas.join(', ')
+        : 'General';
+
+    return {
+      id_usuario: Number(r.user_id),
+      nombre_completo: nombre || `Voluntario #${r.user_id}`,
+      ci: r.ci || '',
+      celular: r.celular || '',
+      carrera: r.carrera || 'General',
+      edad: edadCalculada,
+      condicion:
+        Number(r.asignaciones_previas ?? 0) > 0
+          ? CondicionVoluntario.ANTIGUO
+          : CondicionVoluntario.NUEVO,
+      poblacion_sugerida: poblacionSugeridaTexto,
+      poblacionesSugeridas,
+      poblacionInteres,
+      proyectoSugerido,
+      proyectoSugeridoId,
+      entrevistaId,
+      resumenEntrevista,
+      postulacionId,
+      resumenPostulacion,
+      observadoPsicologia,
+      dictamenPsicologico,
+    };
+  }
+
+  private async consultarCandidatosSQL(
+    semestre: string,
+    idUsuarioEspecifico?: number,
+  ): Promise<EstudianteDemografico[]> {
+    if (!this.dataSource || typeof this.dataSource.query !== 'function') {
+      return [];
+    }
+
+    const filtroUsuario =
+      idUsuarioEspecifico !== undefined
+        ? 'WHERE u.id = $2'
+        : `WHERE u.activo = TRUE
+             AND u.rol::text = 'VOLUNTARIO'
+             AND COALESCE(u.es_catolider_vigente, FALSE) = FALSE
+             AND (
+               p.id IS NULL
+               OR (
+                 p.estado_postulacion::text IN ('ADMITIDO', 'APTO_ENTREVISTA')
+                 AND (ep.id IS NULL OR ep.dictamen::text IN ('APROBADO', 'OBSERVADO'))
+               )
+             )
+             AND NOT EXISTS (
+               SELECT 1
+                 FROM asignaciones_ubicacion au_act
+                WHERE au_act.id_usuario = u.id
+                  AND au_act.semestre = $1
+                  AND au_act.estado::text = 'Activo'
+                  AND au_act.activo = TRUE
+             )`;
+
+    const params: unknown[] =
+      idUsuarioEspecifico !== undefined
+        ? [semestre, idUsuarioEspecifico]
+        : [semestre];
+
+    const sql = `
+      SELECT
+        u.id AS user_id,
+        COALESCE(u.nombres, p.nombres, 'Voluntario') AS nombres,
+        COALESCE(u.primer_apellido, p.primer_apellido, '') AS primer_apellido,
+        COALESCE(u.segundo_apellido, p.segundo_apellido, '') AS segundo_apellido,
+        COALESCE(u.ci, p.ci, '') AS ci,
+        COALESCE(p.celular, u.telefono, '') AS celular,
+        COALESCE(NULLIF(p.carrera, ''), NULLIF(u.carrera, ''), 'General') AS carrera,
+        p.id AS postulacion_id,
+        p.codigo_postulacion,
+        p.semestre AS postulacion_semestre,
+        p.tipo_relacion_ucb::text AS tipo_relacion_ucb,
+        p.unidad_trabajo,
+        p.zona_residencia,
+        COALESCE(
+          p.edad_calculada,
+          CASE
+            WHEN pv.fecha_nacimiento IS NOT NULL
+            THEN EXTRACT(YEAR FROM age(CURRENT_DATE, pv.fecha_nacimiento))::int
+            ELSE NULL
+          END
+        ) AS edad_real,
+        p.numero_materias,
+        p.tiene_materias_pesadas,
+        p.detalle_materias_pesadas,
+        p.actividades_extracurriculares,
+        p.detalle_actividades,
+        p.experiencia_voluntariado_previa,
+        p.detalle_experiencia,
+        p.habilidades_destacadas,
+        p.habilidades_otras,
+        p.conocimiento_computacion,
+        p.tres_palabras_personalidad,
+        p.alergias_condiciones_medicas,
+        p.poblaciones_interes,
+        p.requiere_autorizacion_padres,
+        p.autorizacion_padres_confirmada,
+        p.estado_postulacion::text AS estado_postulacion,
+        p.observaciones_postulacion,
+        e.id AS entrevista_id,
+        e.catolider_id AS entrevista_catolider_id,
+        TRIM(CONCAT(COALESCE(cat_e.nombres, ''), ' ', COALESCE(cat_e.primer_apellido, ''))) AS entrevista_catolider_nombre,
+        e.fecha_hora_programada AS entrevista_fecha_hora,
+        e.estado::text AS entrevista_estado,
+        e.apertura_religiosa_escala,
+        e.proyecto_receptor_sugerido_id,
+        prs.nombre_proyecto AS proyecto_sugerido_nombre,
+        e.observaciones_motivacion,
+        e.observaciones_compromiso,
+        e.observaciones_trabajo_equipo,
+        e.observaciones_recomendaciones,
+        e.dictamen::text AS entrevista_dictamen,
+        e.manejo_transporte,
+        e.tiempo_semanal,
+        e.horarios_disponibles AS entrevista_horarios_disponibles,
+        ep.dictamen::text AS dictamen_psicologico,
+        ep.poblaciones_sugeridas::text[] AS poblaciones_sugeridas,
+        (
+          SELECT COUNT(*)
+            FROM asignaciones_ubicacion au
+           WHERE au.id_usuario = u.id
+             AND au.semestre <> $1
+        ) AS asignaciones_previas
+      FROM usuarios u
+      LEFT JOIN perfiles_voluntario pv ON pv.user_id = u.id
+      LEFT JOIN LATERAL (
+        SELECT *
+          FROM postulaciones p_sub
+         WHERE p_sub.user_id = u.id
+         ORDER BY (CASE WHEN p_sub.semestre = $1 THEN 0 ELSE 1 END) ASC, p_sub.id DESC
+         LIMIT 1
+      ) p ON TRUE
+      LEFT JOIN entrevistas e ON e.postulacion_id = p.id
+      LEFT JOIN proyectos_receptores prs ON prs.id = e.proyecto_receptor_sugerido_id
+      LEFT JOIN usuarios cat_e ON cat_e.id = e.catolider_id
+      LEFT JOIN evaluaciones_psicologicas ep ON ep.postulacion_id = p.id
+      ${filtroUsuario}
+      ORDER BY u.id ASC
+    `;
+
+    try {
+      const rows = await this.dataSource.query<RawCandidatoRow[]>(sql, params);
+      return (rows || []).map((r) => this.mapearFilaCandidato(r));
+    } catch {
+      return [];
+    }
   }
 
   private obtenerLideresProyecto(
@@ -346,6 +749,19 @@ export class UbicacionService {
       return `${base}: ${detalleLimpio}`;
     }
     return base;
+  }
+
+  private async verificarCandadoUbicacion(
+    user: RequestUser | undefined,
+    semestre?: string,
+  ): Promise<void> {
+    if (user?.rol === Role.CATOLIDER && this.gestionesService) {
+      const finalizada =
+        await this.gestionesService.estaUbicacionFinalizada(semestre);
+      if (finalizada) {
+        throw new ForbiddenException(MENSAJE_ETAPA_FINALIZADA);
+      }
+    }
   }
 
   private async registrarNotificacionMovimiento(
@@ -418,96 +834,20 @@ export class UbicacionService {
       ),
     );
 
-    const usuariosExcluidos = new Set<number>();
-    let candidatos: EstudianteDemografico[] = [];
-    if (this.dataSource && typeof this.dataSource.query === 'function') {
-      try {
-        const excluidosRows: { id: number }[] = await this.dataSource.query(
-          `SELECT id
-             FROM usuarios
-            WHERE rol = 'CATOLIDER'
-               OR COALESCE(es_catolider_vigente, FALSE) = TRUE
-               OR rol <> 'VOLUNTARIO'`,
-        );
-        for (const row of excluidosRows) {
-          usuariosExcluidos.add(Number(row.id));
-        }
-      } catch {
-        // Ignorar si la tabla usuarios no esta disponible en entorno de prueba
-      }
+    const candidatos = await this.consultarCandidatosSQL(semestre);
 
-      try {
-        const rows: {
-          user_id: number;
-          nombres: string;
-          primer_apellido: string;
-          segundo_apellido: string | null;
-          ci: string | null;
-          celular: string | null;
-          carrera: string;
-          edad_calculada: number;
-          poblaciones_sugeridas: string[] | string | null;
-          asignaciones_previas: string;
-        }[] = await this.dataSource.query(
-          `SELECT
-             p.user_id,
-             COALESCE(u.nombres, p.nombres, 'Postulante') AS nombres,
-             COALESCE(u.primer_apellido, p.primer_apellido, '') AS primer_apellido,
-             COALESCE(u.segundo_apellido, p.segundo_apellido, '') AS segundo_apellido,
-             COALESCE(u.ci, p.ci, '') AS ci,
-             COALESCE(p.celular, u.telefono, '') AS celular,
-             p.carrera,
-             p.edad_calculada,
-             ep.poblaciones_sugeridas,
-             (SELECT COUNT(*) FROM asignaciones_ubicacion au WHERE au.id_usuario = p.user_id AND au.semestre <> $1) AS asignaciones_previas
-           FROM postulaciones p
-           INNER JOIN usuarios u ON u.id = p.user_id
-           LEFT JOIN evaluaciones_psicologicas ep ON ep.postulacion_id = p.id
-           WHERE p.semestre = $1
-             AND p.user_id IS NOT NULL
-             AND u.activo = TRUE
-             AND u.rol = 'VOLUNTARIO'
-             AND COALESCE(u.es_catolider_vigente, FALSE) = FALSE
-             AND (p.estado_postulacion IN ('ADMITIDO', 'APTO_ENTREVISTA') AND (ep.dictamen IS NULL OR ep.dictamen IN ('APROBADO', 'OBSERVADO')))`,
-          [semestre],
-        );
+    const edadMin = filter.edad_min ?? filter.edadMin;
+    const edadMax = filter.edad_max ?? filter.edadMax;
+    const soloMenor18 =
+      filter.menorDe18 === true || filter.menor_de_18 === true;
+    const poblacionSugFiltro =
+      filter.poblacion_sugerida?.trim() || filter.poblacionSugerida?.trim();
+    const poblacionIntFiltro =
+      filter.poblacion_interes?.trim() || filter.poblacionInteres?.trim();
+    const buscarFiltro = filter.buscar?.trim().toLowerCase();
 
-        if (rows.length > 0) {
-          candidatos = rows.map((r) => {
-            const nombre = [r.nombres, r.primer_apellido, r.segundo_apellido]
-              .filter(Boolean)
-              .join(' ')
-              .trim();
-            const pops = Array.isArray(r.poblaciones_sugeridas)
-              ? r.poblaciones_sugeridas.join(', ')
-              : r.poblaciones_sugeridas || 'General';
-            return {
-              id_usuario: r.user_id,
-              nombre_completo: nombre,
-              ci: r.ci || `CI-${r.user_id}`,
-              celular: r.celular || '70000000',
-              carrera: r.carrera || 'General',
-              edad: Number(r.edad_calculada) || 20,
-              condicion:
-                Number(r.asignaciones_previas) > 0
-                  ? CondicionVoluntario.ANTIGUO
-                  : CondicionVoluntario.NUEVO,
-              poblacion_sugerida: pops,
-            };
-          });
-        }
-      } catch {
-        // Fallback al catalogo en memoria si las tablas externas no estan disponibles
-      }
-    }
-
-    const base = candidatos.length > 0 ? candidatos : this.catalogoEstudiantes;
-
-    return base.filter((estudiante) => {
-      if (
-        usuariosUbicados.has(estudiante.id_usuario) ||
-        usuariosExcluidos.has(estudiante.id_usuario)
-      ) {
+    return candidatos.filter((estudiante) => {
+      if (usuariosUbicados.has(estudiante.id_usuario)) {
         return false;
       }
 
@@ -518,29 +858,91 @@ export class UbicacionService {
         return false;
       }
 
-      if (filter.edad_min !== undefined && estudiante.edad < filter.edad_min) {
-        return false;
+      if (buscarFiltro) {
+        const coincide =
+          estudiante.nombre_completo.toLowerCase().includes(buscarFiltro) ||
+          estudiante.ci.toLowerCase().includes(buscarFiltro) ||
+          estudiante.carrera.toLowerCase().includes(buscarFiltro);
+        if (!coincide) return false;
       }
 
-      if (filter.edad_max !== undefined && estudiante.edad > filter.edad_max) {
-        return false;
+      if (soloMenor18) {
+        if (estudiante.edad === null || estudiante.edad >= 18) {
+          return false;
+        }
+      }
+
+      if (edadMin !== undefined) {
+        if (estudiante.edad === null || estudiante.edad < edadMin) {
+          return false;
+        }
+      }
+
+      if (edadMax !== undefined) {
+        if (estudiante.edad === null) {
+          return false;
+        }
+        if (edadMax === 18 && edadMin === undefined) {
+          if (estudiante.edad >= 18) return false;
+        } else if (estudiante.edad > edadMax) {
+          return false;
+        }
       }
 
       if (filter.condicion && estudiante.condicion !== filter.condicion) {
         return false;
       }
 
-      if (
-        filter.poblacion_sugerida &&
-        !estudiante.poblacion_sugerida
+      if (poblacionSugFiltro) {
+        const termino = poblacionSugFiltro.toLowerCase().replace(/_/g, ' ');
+        const textoSug = estudiante.poblacion_sugerida
           .toLowerCase()
-          .includes(filter.poblacion_sugerida.toLowerCase())
-      ) {
-        return false;
+          .replace(/_/g, ' ');
+        const textoInt = estudiante.poblacionInteres
+          .join(' ')
+          .toLowerCase()
+          .replace(/_/g, ' ');
+        if (
+          !textoSug.includes(termino) &&
+          !estudiante.poblacion_sugerida
+            .toLowerCase()
+            .includes(poblacionSugFiltro.toLowerCase()) &&
+          !textoInt.includes(termino)
+        ) {
+          return false;
+        }
+      }
+
+      if (poblacionIntFiltro) {
+        const terminoInt = poblacionIntFiltro.toLowerCase();
+        const coincideInt = estudiante.poblacionInteres.some((p) =>
+          p.toLowerCase().includes(terminoInt),
+        );
+        if (!coincideInt) return false;
       }
 
       return true;
     });
+  }
+
+  async getDetallePostulanteUbicacion(
+    idUsuario: number,
+    semestreParam?: string,
+    gestionParam?: string,
+  ): Promise<EstudianteDemografico> {
+    const { semestre } = await this.obtenerGestionActivaInfo(
+      semestreParam,
+      gestionParam,
+    );
+
+    const resultados = await this.consultarCandidatosSQL(semestre, idUsuario);
+    const candidato = resultados[0];
+    if (!candidato) {
+      throw new NotFoundException(
+        `No se encontró información del voluntario con id ${idUsuario}`,
+      );
+    }
+    return candidato;
   }
 
   async getVoluntariosPorProyecto(
@@ -573,8 +975,10 @@ export class UbicacionService {
       order: { id: 'ASC' },
     });
 
+    const userIds = asignaciones.map((a) => a.id_usuario);
+    const edadesMap = await this.getEdadesUsuariosMap(userIds);
+
     return asignaciones.map((a) => {
-      const fallback = this.getDatosEstudiante(a.id_usuario);
       const u = a.usuario;
       const nombreReal = u
         ? [u.nombres, u.primerApellido, u.segundoApellido]
@@ -587,11 +991,11 @@ export class UbicacionService {
         id_asignacion: a.id_asignacion,
         id_usuario: a.id_usuario,
         semestre: a.semestre,
-        nombre: nombreReal || fallback.nombre_completo,
-        celular: u?.telefono || fallback.celular,
-        carrera: u?.carrera || fallback.carrera,
+        nombre: nombreReal || `Voluntario #${a.id_usuario}`,
+        celular: u?.telefono || '',
+        carrera: u?.carrera || 'Sin registrar',
         condicion: a.condicion,
-        edad: fallback.edad,
+        edad: edadesMap.get(a.id_usuario) ?? null,
         horario_comprometido: a.horario_comprometido,
         poliza_validada: a.poliza_validada,
         induccion_completada: a.induccion_completada,
@@ -641,6 +1045,7 @@ export class UbicacionService {
     let nuevos = 0;
     let antiguos = 0;
     let sumaEdades = 0;
+    let cantidadConEdad = 0;
     let habilitadosCount = 0;
     const carrerasMap: Record<string, number> = {};
 
@@ -651,7 +1056,10 @@ export class UbicacionService {
         antiguos++;
       }
 
-      sumaEdades += v.edad;
+      if (typeof v.edad === 'number' && v.edad > 0) {
+        sumaEdades += v.edad;
+        cantidadConEdad++;
+      }
       if (v.habilitado_campo) {
         habilitadosCount++;
       }
@@ -666,7 +1074,9 @@ export class UbicacionService {
         ? Number(((antiguos / totalActivos) * 100).toFixed(2))
         : 0;
     const promedioEdad =
-      totalActivos > 0 ? Number((sumaEdades / totalActivos).toFixed(1)) : 0;
+      cantidadConEdad > 0
+        ? Number((sumaEdades / cantidadConEdad).toFixed(1))
+        : 0;
 
     const distribucionCarreras = Object.entries(carrerasMap)
       .map(([carrera, cantidad]) => ({
@@ -709,16 +1119,9 @@ export class UbicacionService {
     dto: AsignarUbicacionDto,
     user?: RequestUser,
   ): Promise<AsignacionUbicacionEntity> {
-    if (user?.rol === Role.CATOLIDER && this.gestionesService) {
-      const finalizada = await this.gestionesService.estaUbicacionFinalizada(
-        dto.semestre,
-      );
-      if (finalizada) {
-        throw new ForbiddenException(
-          'La etapa de ubicación fue finalizada por Administración Pastoral. Solo Admin puede realizar asignaciones.',
-        );
-      }
-    }
+    const semestreSolicitado = dto.semestre?.trim() || dto.gestion?.trim();
+    await this.verificarCandadoUbicacion(user, semestreSolicitado);
+
     return await this.dataSource.transaction(async (manager) => {
       const proyecto = await manager.findOne(ProyectoReceptorEntity, {
         where: { id: dto.id_proyecto },
@@ -740,6 +1143,10 @@ export class UbicacionService {
         manager,
       );
       const semestre = gestionInfo.semestre;
+
+      if (!semestreSolicitado || semestre !== semestreSolicitado) {
+        await this.verificarCandadoUbicacion(user, semestre);
+      }
 
       if (proyecto.semestre && proyecto.semestre !== semestre) {
         throw new BadRequestException(
@@ -809,7 +1216,7 @@ export class UbicacionService {
       proyecto.cupoOcupado = asignadosActivos + 1;
       await manager.save(proyecto);
 
-      const estudiante = this.getDatosEstudiante(dto.id_usuario);
+      const estudiante = await this.getDatosUsuario(dto.id_usuario, manager);
       const motivoAsignacion = dto.motivo?.trim() || 'Asignación inicial';
       const lideresIds = this.obtenerLideresProyecto(proyecto);
 
@@ -846,6 +1253,7 @@ export class UbicacionService {
   async bajaUbicacion(
     idAsignacion: number,
     motivo?: string,
+    user?: RequestUser,
   ): Promise<{ message: string }> {
     return await this.dataSource.transaction(async (manager) => {
       const asignacion = await manager.findOne(AsignacionUbicacionEntity, {
@@ -857,15 +1265,22 @@ export class UbicacionService {
           `Asignación con id ${idAsignacion} no encontrada`,
         );
       }
+
+      await this.verificarCandadoUbicacion(user, asignacion.semestre);
+
       if (asignacion.estado !== EstadoAsignacion.ACTIVO) {
         throw new BadRequestException(
           `La asignación no está activa (estado actual: ${asignacion.estado})`,
         );
       }
 
+      const motivoFinal = motivo?.trim() || 'Desasignación de ubicación';
       asignacion.estado = EstadoAsignacion.RETIRADO;
       asignacion.activo = false;
       asignacion.habilitado_campo = false;
+      asignacion.motivo_baja = motivoFinal;
+      asignacion.fecha_baja = new Date();
+      asignacion.baja_registrada_por_id = user?.id ?? null;
       await manager.save(asignacion);
 
       if (asignacion.proyecto) {
@@ -876,10 +1291,12 @@ export class UbicacionService {
         await manager.save(asignacion.proyecto);
       }
 
-      const estudiante = this.getDatosEstudiante(asignacion.id_usuario);
+      const estudiante = await this.getDatosUsuario(
+        asignacion.id_usuario,
+        manager,
+      );
       const nombreProyecto =
         asignacion.proyecto?.nombre_proyecto || 'Proyecto Receptor';
-      const motivoFinal = motivo?.trim() || 'Retiro / Baja de Ubicación';
       const lideresIds = this.obtenerLideresProyecto(asignacion.proyecto);
 
       for (const liderId of lideresIds) {
@@ -909,7 +1326,100 @@ export class UbicacionService {
       });
 
       return {
-        message: `Baja de ubicación procesada exitosamente para el estudiante ${estudiante.nombre_completo}`,
+        message: `Desasignación de ubicación procesada exitosamente para el estudiante ${estudiante.nombre_completo}`,
+      };
+    });
+  }
+
+  async registrarBajaPorAbandono(
+    idAsignacion: number,
+    dto: BajaAbandonoDto = {},
+    registradoPorId?: number,
+  ): Promise<{ message: string; asignacion: AsignacionUbicacionEntity }> {
+    const fechaBaja = dto.fecha_baja ? new Date(dto.fecha_baja) : new Date();
+    if (Number.isNaN(fechaBaja.getTime())) {
+      throw new BadRequestException('La fecha_baja proporcionada no es válida');
+    }
+
+    return await this.dataSource.transaction(async (manager) => {
+      const asignacion = await manager.findOne(AsignacionUbicacionEntity, {
+        where: { id: idAsignacion },
+        relations: { proyecto: true },
+      });
+      if (!asignacion) {
+        throw new NotFoundException(
+          `Asignación con id ${idAsignacion} no encontrada`,
+        );
+      }
+      if (asignacion.estado !== EstadoAsignacion.ACTIVO) {
+        throw new BadRequestException(
+          `La asignación no está activa (estado actual: ${asignacion.estado})`,
+        );
+      }
+
+      const motivoFinal =
+        dto.motivo?.trim() || 'Baja por abandono del proyecto receptor';
+      const observacionesFinal = dto.observaciones?.trim() || null;
+
+      asignacion.estado = EstadoAsignacion.ABANDONO;
+      asignacion.activo = false;
+      asignacion.habilitado_campo = false;
+      asignacion.motivo_baja = motivoFinal;
+      asignacion.observaciones_baja = observacionesFinal;
+      asignacion.fecha_baja = fechaBaja;
+      asignacion.baja_registrada_por_id = registradoPorId ?? null;
+      const guardada = await manager.save(asignacion);
+
+      if (asignacion.proyecto) {
+        asignacion.proyecto.cupoOcupado = Math.max(
+          0,
+          (asignacion.proyecto.cupoOcupado || 1) - 1,
+        );
+        await manager.save(asignacion.proyecto);
+      }
+
+      const estudiante = await this.getDatosUsuario(
+        asignacion.id_usuario,
+        manager,
+      );
+      const nombreProyecto =
+        asignacion.proyecto?.nombre_proyecto || 'Proyecto Receptor';
+      const lideresIds = this.obtenerLideresProyecto(asignacion.proyecto);
+      const detalleTexto = observacionesFinal
+        ? `${motivoFinal}. Observaciones: ${observacionesFinal}`
+        : motivoFinal;
+
+      for (const liderId of lideresIds) {
+        await this.registrarNotificacionMovimiento(manager, {
+          idUsuarioDestinatario: liderId,
+          rolDestinatario: 'CATOLIDER_ORIGEN',
+          tipoNotificacion: TipoNotificacionMovimiento.BAJA_CATOLIDER,
+          idAsignacion: asignacion.id_asignacion,
+          idProyecto: asignacion.id_proyecto,
+          semestre: asignacion.semestre,
+          motivoTraslado: 'ABANDONO',
+          motivoOtroDetalle: detalleTexto,
+          titulo: 'Baja por Abandono de Catovoluntario',
+          mensaje: `Se registró la baja por abandono de ${estudiante.nombre_completo} en "${nombreProyecto}" (gestión ${asignacion.semestre}). Motivo: ${detalleTexto}.`,
+        });
+      }
+
+      await this.registrarNotificacionMovimiento(manager, {
+        idUsuarioDestinatario: asignacion.id_usuario,
+        rolDestinatario: 'VOLUNTARIO',
+        tipoNotificacion: TipoNotificacionMovimiento.BAJA_UBICACION,
+        idAsignacion: asignacion.id_asignacion,
+        idProyecto: asignacion.id_proyecto,
+        semestre: asignacion.semestre,
+        motivoTraslado: 'ABANDONO',
+        motivoOtroDetalle: detalleTexto,
+        titulo: 'Baja por Abandono en Proyecto Receptor',
+        mensaje: `Se registró tu baja por abandono del proyecto "${nombreProyecto}" (gestión ${asignacion.semestre}). Motivo: ${detalleTexto}.`,
+      });
+
+      return {
+        message: `Baja por abandono registrada exitosamente para ${estudiante.nombre_completo}`,
+        asignacion: guardada,
       };
     });
   }
@@ -1114,7 +1624,10 @@ export class UbicacionService {
       });
       const historialGuardado = await manager.save(historial);
 
-      const estudiante = this.getDatosEstudiante(asignacionOrigen.id_usuario);
+      const estudiante = await this.getDatosUsuario(
+        asignacionOrigen.id_usuario,
+        manager,
+      );
       const nombreOrigen =
         asignacionOrigen.proyecto?.nombre_proyecto || 'Origen';
       const nombreDestino = proyectoDestino.nombre_proyecto;

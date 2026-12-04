@@ -11,6 +11,17 @@ import {
 import { AsignacionUbicacionEntity } from '../../ubicacion/entities/asignacion-ubicacion.entity';
 import { InstitucionEntity } from './institucion.entity';
 
+export enum ModalidadAsistencia {
+  DIGITAL = 'DIGITAL',
+  MANUAL = 'MANUAL',
+}
+
+export interface HorarioAtencionProyecto {
+  dia: string;
+  horaInicio: string;
+  horaFin: string;
+}
+
 @Entity('proyectos_receptores')
 export class ProyectoReceptorEntity {
   @PrimaryGeneratedColumn({ name: 'id' })
@@ -321,6 +332,38 @@ export class ProyectoReceptorEntity {
 
   @Column({ type: 'int', nullable: true, name: 'catolider_aprendiz_id' })
   catolider_aprendiz_id?: number | null;
+
+  @Column({
+    type: 'jsonb',
+    name: 'horarios_disponibles',
+    default: () => "'[]'",
+  })
+  horarios_disponibles: HorarioAtencionProyecto[];
+
+  get horariosDisponibles(): HorarioAtencionProyecto[] {
+    return Array.isArray(this.horarios_disponibles)
+      ? this.horarios_disponibles
+      : [];
+  }
+  set horariosDisponibles(val: HorarioAtencionProyecto[]) {
+    this.horarios_disponibles = Array.isArray(val) ? val : [];
+  }
+
+  @Column({
+    type: 'enum',
+    enum: ModalidadAsistencia,
+    enumName: 'modalidad_asistencia_enum',
+    name: 'modalidad_asistencia',
+    default: ModalidadAsistencia.DIGITAL,
+  })
+  modalidad_asistencia: ModalidadAsistencia;
+
+  get modalidadAsistencia(): ModalidadAsistencia {
+    return this.modalidad_asistencia || ModalidadAsistencia.DIGITAL;
+  }
+  set modalidadAsistencia(val: ModalidadAsistencia) {
+    this.modalidad_asistencia = val;
+  }
 
   @Column({ type: 'boolean', default: true })
   activo: boolean;

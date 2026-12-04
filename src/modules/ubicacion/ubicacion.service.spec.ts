@@ -1,10 +1,16 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { UbicacionService } from './ubicacion.service';
+import { GestionesService } from '../gestiones/gestiones.service';
+import { Role } from '../../common/enums/role.enum';
 import {
   AsignacionUbicacionEntity,
   CondicionVoluntario,
@@ -42,9 +48,11 @@ interface MockManager {
   create: jest.Mock;
   save: jest.Mock;
   insert: jest.Mock;
+  query?: jest.Mock;
 }
 
 interface MockDataSource {
+  query: jest.Mock;
   transaction: jest.Mock;
 }
 
@@ -54,8 +62,170 @@ describe('UbicacionService', () => {
   let historialRepo: MockRepo;
   let notificacionRepo: MockRepo;
   let proyectoRepo: { findOne: jest.Mock };
+  let gestionesService: { estaUbicacionFinalizada: jest.Mock };
   let dataSource: MockDataSource;
   let notificacionesGuardadas: NotificacionGuardadaMock[];
+
+  const mockCandidatosRows = [
+    {
+      user_id: 101,
+      nombres: 'Valeria Nicole',
+      primer_apellido: 'Morales',
+      segundo_apellido: 'Rios',
+      ci: '8492019',
+      celular: '77239102',
+      carrera: 'Ingeniería de Sistemas',
+      postulacion_id: 301,
+      codigo_postulacion: 'POST-2026-0101',
+      postulacion_semestre: '2/2026',
+      tipo_relacion_ucb: 'Estudiante Regular',
+      unidad_trabajo: null,
+      zona_residencia: 'Sopocachi',
+      edad_real: 20,
+      numero_materias: 5,
+      tiene_materias_pesadas: false,
+      detalle_materias_pesadas: null,
+      actividades_extracurriculares: 1,
+      detalle_actividades: 'Deportes',
+      experiencia_voluntariado_previa: false,
+      detalle_experiencia: null,
+      habilidades_destacadas: ['Liderazgo'],
+      habilidades_otras: null,
+      conocimiento_computacion: true,
+      tres_palabras_personalidad: ['Empática', 'Responsable', 'Activa'],
+      alergias_condiciones_medicas: null,
+      poblaciones_interes: ['Niñez y Primera Infancia'],
+      requiere_autorizacion_padres: false,
+      autorizacion_padres_confirmada: false,
+      estado_postulacion: 'ADMITIDO',
+      observaciones_postulacion: 'Apto',
+      entrevista_id: 401,
+      entrevista_catolider_id: 10,
+      entrevista_catolider_nombre: 'Mateo Vargas',
+      entrevista_fecha_hora: '2026-08-10T14:00:00.000Z',
+      entrevista_estado: 'ASISTIO',
+      apertura_religiosa_escala: 9,
+      proyecto_receptor_sugerido_id: 1,
+      proyecto_sugerido_nombre: 'Hogar de Niños San José',
+      observaciones_motivacion: 'Alta motivación',
+      observaciones_compromiso: 'Constante',
+      observaciones_trabajo_equipo: 'Colaborativa',
+      observaciones_recomendaciones: 'Sugerir niños',
+      entrevista_dictamen: 'RECOMENDADO',
+      manejo_transporte: 'Propio',
+      tiempo_semanal: '4 horas',
+      entrevista_horarios_disponibles: [
+        { dia: 'LUNES', horaInicio: '14:00', horaFin: '18:00' },
+      ],
+      dictamen_psicologico: 'APROBADO',
+      poblaciones_sugeridas: ['NINEZ_PRIMERA_INFANCIA'],
+      asignaciones_previas: 0,
+    },
+    {
+      user_id: 102,
+      nombres: 'Carlos Eduardo',
+      primer_apellido: 'Mendoza',
+      segundo_apellido: 'Silva',
+      ci: '7102948',
+      celular: '68102934',
+      carrera: 'Psicología',
+      postulacion_id: 302,
+      codigo_postulacion: 'POST-2026-0102',
+      postulacion_semestre: '2/2026',
+      tipo_relacion_ucb: 'Estudiante Regular',
+      unidad_trabajo: null,
+      zona_residencia: 'Centro',
+      edad_real: 22,
+      numero_materias: 4,
+      tiene_materias_pesadas: false,
+      detalle_materias_pesadas: null,
+      actividades_extracurriculares: 0,
+      detalle_actividades: null,
+      experiencia_voluntariado_previa: true,
+      detalle_experiencia: 'Comedor universitario',
+      habilidades_destacadas: ['Escucha activa'],
+      habilidades_otras: null,
+      conocimiento_computacion: true,
+      tres_palabras_personalidad: ['Paciente', 'Solidario', 'Alegre'],
+      alergias_condiciones_medicas: null,
+      poblaciones_interes: ['Adultos Mayores'],
+      requiere_autorizacion_padres: false,
+      autorizacion_padres_confirmada: false,
+      estado_postulacion: 'APTO_ENTREVISTA',
+      observaciones_postulacion: null,
+      entrevista_id: null,
+      entrevista_catolider_id: null,
+      entrevista_catolider_nombre: null,
+      entrevista_fecha_hora: null,
+      entrevista_estado: null,
+      apertura_religiosa_escala: null,
+      proyecto_receptor_sugerido_id: null,
+      proyecto_sugerido_nombre: null,
+      observaciones_motivacion: null,
+      observaciones_compromiso: null,
+      observaciones_trabajo_equipo: null,
+      observaciones_recomendaciones: null,
+      entrevista_dictamen: null,
+      manejo_transporte: null,
+      tiempo_semanal: null,
+      entrevista_horarios_disponibles: null,
+      dictamen_psicologico: 'OBSERVADO',
+      poblaciones_sugeridas: ['ADULTOS_MAYORES'],
+      asignaciones_previas: 1,
+    },
+    {
+      user_id: 103,
+      nombres: 'Sofía Lucía',
+      primer_apellido: 'Pérez',
+      segundo_apellido: 'Quispe',
+      ci: '9541203',
+      celular: '71234567',
+      carrera: 'Ingeniería de Sistemas',
+      postulacion_id: 303,
+      codigo_postulacion: 'POST-2026-0103',
+      postulacion_semestre: '2/2026',
+      tipo_relacion_ucb: 'Estudiante Regular',
+      unidad_trabajo: null,
+      zona_residencia: 'Miraflores',
+      edad_real: 17,
+      numero_materias: 4,
+      tiene_materias_pesadas: false,
+      detalle_materias_pesadas: null,
+      actividades_extracurriculares: 0,
+      detalle_actividades: null,
+      experiencia_voluntariado_previa: false,
+      detalle_experiencia: null,
+      habilidades_destacadas: [],
+      habilidades_otras: null,
+      conocimiento_computacion: true,
+      tres_palabras_personalidad: ['Curiosa', 'Amable', 'Puntual'],
+      alergias_condiciones_medicas: null,
+      poblaciones_interes: ['Niñez y Primera Infancia', 'Educación'],
+      requiere_autorizacion_padres: true,
+      autorizacion_padres_confirmada: true,
+      estado_postulacion: 'ADMITIDO',
+      observaciones_postulacion: 'Menor con carta de padres',
+      entrevista_id: null,
+      entrevista_catolider_id: null,
+      entrevista_catolider_nombre: null,
+      entrevista_fecha_hora: null,
+      entrevista_estado: null,
+      apertura_religiosa_escala: null,
+      proyecto_receptor_sugerido_id: null,
+      proyecto_sugerido_nombre: null,
+      observaciones_motivacion: null,
+      observaciones_compromiso: null,
+      observaciones_trabajo_equipo: null,
+      observaciones_recomendaciones: null,
+      entrevista_dictamen: null,
+      manejo_transporte: null,
+      tiempo_semanal: null,
+      entrevista_horarios_disponibles: null,
+      dictamen_psicologico: null,
+      poblaciones_sugeridas: null,
+      asignaciones_previas: 0,
+    },
+  ];
 
   const mockProyectoOrigen = {
     id: 1,
@@ -133,6 +303,10 @@ describe('UbicacionService', () => {
   beforeEach(async () => {
     notificacionesGuardadas = [];
 
+    gestionesService = {
+      estaUbicacionFinalizada: jest.fn().mockResolvedValue(false),
+    };
+
     asignacionRepo = {
       find: jest.fn().mockResolvedValue([mockAsignacion]),
       findOne: jest.fn().mockResolvedValue(mockAsignacion),
@@ -184,10 +358,59 @@ describe('UbicacionService', () => {
       findOne: jest.fn().mockResolvedValue(mockProyectoOrigen),
     };
 
+    const queryMock = jest.fn((sql: string, params?: unknown[]) => {
+      if (sql.includes('FROM semestres')) {
+        return Promise.resolve([
+          { codigo: '2/2026', nombre: 'Gestión 2/2026', fecha_inicio: null },
+        ]);
+      }
+      if (sql.includes('WHERE u.id = ANY($1)')) {
+        return Promise.resolve([
+          { user_id: 101, edad_real: 20 },
+          { user_id: 102, edad_real: 22 },
+          { user_id: 103, edad_real: 17 },
+        ]);
+      }
+      if (
+        sql.includes('FROM usuarios u') &&
+        sql.includes('LEFT JOIN LATERAL')
+      ) {
+        if (params && params.length > 1) {
+          const targetId = Number(params[1]);
+          return Promise.resolve(
+            mockCandidatosRows.filter((r) => r.user_id === targetId),
+          );
+        }
+        return Promise.resolve(mockCandidatosRows);
+      }
+      if (sql.includes('FROM usuarios') && sql.includes('WHERE id = $1')) {
+        const uid = Number(params?.[0]);
+        const found = mockCandidatosRows.find((r) => r.user_id === uid);
+        return Promise.resolve(
+          found
+            ? [
+                {
+                  id: found.user_id,
+                  nombres: found.nombres,
+                  primer_apellido: found.primer_apellido,
+                  segundo_apellido: found.segundo_apellido,
+                  ci: found.ci,
+                  telefono: found.celular,
+                  carrera: found.carrera,
+                },
+              ]
+            : [],
+        );
+      }
+      return Promise.resolve([]);
+    });
+
     dataSource = {
+      query: queryMock,
       transaction: jest.fn(
         async (cb: (manager: MockManager) => Promise<unknown>) => {
           const manager: MockManager = {
+            query: queryMock,
             findOne: jest.fn(
               (
                 entityClass: unknown,
@@ -267,14 +490,18 @@ describe('UbicacionService', () => {
           provide: DataSource,
           useValue: dataSource,
         },
+        {
+          provide: GestionesService,
+          useValue: gestionesService,
+        },
       ],
     }).compile();
 
     service = module.get<UbicacionService>(UbicacionService);
   });
 
-  describe('P-14 (RF-12): Consultas y Balance Demografico', () => {
-    it('debe filtrar postulantes admitidos sin ubicar excluyendo a los ya asignados', async () => {
+  describe('P-14 (RF-12): Consultas, LEFT JOIN resiliente y Balance Demografico', () => {
+    it('debe filtrar postulantes admitidos sin ubicar excluyendo asignados y exponiendo campos enriquecidos', async () => {
       asignacionRepo.find.mockResolvedValue([{ idUsuario: 101 }]);
 
       const postulantes = await service.getPostulantesAdmitidosSinUbicar({
@@ -282,9 +509,51 @@ describe('UbicacionService', () => {
       });
 
       expect(postulantes.some((p) => p.id_usuario === 101)).toBe(false);
-      expect(postulantes.every((p) => p.carrera.includes('Sistemas'))).toBe(
-        true,
+      expect(postulantes.length).toBe(1);
+      expect(postulantes[0].id_usuario).toBe(103);
+      expect(postulantes[0].poblacionInteres).toEqual([
+        'Niñez y Primera Infancia',
+        'Educación',
+      ]);
+      expect(postulantes[0].entrevistaId).toBeNull();
+      expect(postulantes[0].proyectoSugerido).toBeNull();
+      expect(postulantes[0].resumenEntrevista).toBeNull();
+      expect(postulantes[0].postulacionId).toBe(303);
+      expect(postulantes[0].observadoPsicologia).toBe(false);
+    });
+
+    it('debe retornar proyectoSugerido, resumenEntrevista, resumenPostulacion y observadoPsicologia segun dictamen', async () => {
+      asignacionRepo.find.mockResolvedValue([]);
+
+      const todos = await service.getPostulantesAdmitidosSinUbicar({});
+      const valeria = todos.find((p) => p.id_usuario === 101);
+      const carlos = todos.find((p) => p.id_usuario === 102);
+
+      expect(valeria?.proyectoSugerido).toBe('Hogar de Niños San José');
+      expect(valeria?.entrevistaId).toBe(401);
+      expect(valeria?.resumenEntrevista?.catoliderNombre).toBe('Mateo Vargas');
+      expect(valeria?.resumenPostulacion?.codigoPostulacion).toBe(
+        'POST-2026-0101',
       );
+      expect(valeria?.observadoPsicologia).toBe(false);
+
+      expect(carlos?.observadoPsicologia).toBe(true);
+      expect(carlos?.resumenEntrevista).toBeNull();
+      expect(carlos?.poblacionInteres).toEqual(['Adultos Mayores']);
+    });
+
+    it('debe filtrar menores de 18 anos usando menorDe18=true o edadMax=18', async () => {
+      asignacionRepo.find.mockResolvedValue([]);
+
+      const porMenorDe18 = await service.getPostulantesAdmitidosSinUbicar({
+        menorDe18: true,
+      });
+      expect(porMenorDe18.map((p) => p.id_usuario)).toEqual([103]);
+
+      const porEdadMax18 = await service.getPostulantesAdmitidosSinUbicar({
+        edadMax: 18,
+      });
+      expect(porEdadMax18.map((p) => p.id_usuario)).toEqual([103]);
     });
 
     it('debe calcular el balance demografico en tiempo real por proyecto y gestion', async () => {
@@ -295,6 +564,13 @@ describe('UbicacionService', () => {
           id_usuario: 101,
           condicion: CondicionVoluntario.NUEVO,
           habilitado_campo: false,
+          usuario: {
+            nombres: 'Valeria Nicole',
+            primerApellido: 'Morales',
+            segundoApellido: 'Rios',
+            telefono: '77239102',
+            carrera: 'Ingeniería de Sistemas',
+          },
         },
         {
           ...mockAsignacion,
@@ -302,6 +578,13 @@ describe('UbicacionService', () => {
           id_usuario: 102,
           condicion: CondicionVoluntario.ANTIGUO,
           habilitado_campo: true,
+          usuario: {
+            nombres: 'Carlos Eduardo',
+            primerApellido: 'Mendoza',
+            segundoApellido: 'Silva',
+            telefono: '68102934',
+            carrera: 'Psicología',
+          },
         },
       ]);
 
@@ -317,6 +600,91 @@ describe('UbicacionService', () => {
       expect(balance.resumen_habilitacion_campo.habilitados).toBe(1);
       expect(balance.resumen_habilitacion_campo.pendientes).toBe(1);
       expect(balance.promedio_edad).toBe(21.0);
+    });
+  });
+
+  describe('Candado de etapa con GestionesService y permisos por rol', () => {
+    const catoliderUser = {
+      id: 10,
+      email: 'catolider@ucb.edu.bo',
+      rol: Role.CATOLIDER,
+    };
+    const adminUser = {
+      id: 1,
+      email: 'admin@ucb.edu.bo',
+      rol: Role.ADMIN_PASTORAL,
+    };
+
+    it('bloquea asignarUbicacion y bajaUbicacion a CATOLIDER cuando ubicacion_finalizada es true', async () => {
+      gestionesService.estaUbicacionFinalizada.mockResolvedValue(true);
+
+      const dto: AsignarUbicacionDto = {
+        id_usuario: 999,
+        id_proyecto: 1,
+        semestre: '2/2026',
+        condicion: CondicionVoluntario.NUEVO,
+        horario_comprometido: 'Lunes 14:00 - 18:00',
+      };
+
+      await expect(
+        service.asignarUbicacion(dto, catoliderUser),
+      ).rejects.toThrow(
+        new ForbiddenException(
+          'La etapa de ubicación ya fue finalizada por Administración Pastoral.',
+        ),
+      );
+
+      await expect(
+        service.bajaUbicacion(50, 'Ajuste', catoliderUser),
+      ).rejects.toThrow(
+        new ForbiddenException(
+          'La etapa de ubicación ya fue finalizada por Administración Pastoral.',
+        ),
+      );
+    });
+
+    it('permite asignarUbicacion y bajaUbicacion a ADMIN_PASTORAL aunque ubicacion_finalizada sea true', async () => {
+      gestionesService.estaUbicacionFinalizada.mockResolvedValue(true);
+
+      const dto: AsignarUbicacionDto = {
+        id_usuario: 999,
+        id_proyecto: 1,
+        semestre: '2/2026',
+        condicion: CondicionVoluntario.NUEVO,
+        horario_comprometido: 'Lunes 14:00 - 18:00',
+      };
+
+      const asignada = await service.asignarUbicacion(dto, adminUser);
+      expect(asignada).toBeDefined();
+
+      const baja = await service.bajaUbicacion(50, 'Ajuste admin', adminUser);
+      expect(baja.message).toContain('Desasignación');
+    });
+  });
+
+  describe('Baja por abandono en proyecto (solo ADMIN_PASTORAL)', () => {
+    it('registra baja por abandono sin borrar asignacion ni historial, liberando cupo', async () => {
+      const res = await service.registrarBajaPorAbandono(
+        50,
+        {
+          motivo: 'Inasistencias injustificadas consecutivas',
+          observaciones: 'Reportado por supervisión en septiembre',
+        },
+        1,
+      );
+
+      expect(res.asignacion.estado).toBe(EstadoAsignacion.ABANDONO);
+      expect(res.asignacion.activo).toBe(false);
+      expect(res.asignacion.habilitado_campo).toBe(false);
+      expect(res.asignacion.motivo_baja).toBe(
+        'Inasistencias injustificadas consecutivas',
+      );
+      expect(res.asignacion.observaciones_baja).toBe(
+        'Reportado por supervisión en septiembre',
+      );
+      expect(res.asignacion.baja_registrada_por_id).toBe(1);
+      expect(res.asignacion.fecha_baja).toBeInstanceOf(Date);
+      expect(notificacionesGuardadas.length).toBeGreaterThanOrEqual(3);
     });
   });
 

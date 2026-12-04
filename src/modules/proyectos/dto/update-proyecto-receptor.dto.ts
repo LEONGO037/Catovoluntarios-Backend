@@ -4,13 +4,21 @@ import {
   IsDateString,
   IsNumber,
   IsInt,
+  IsArray,
+  IsEnum,
   Min,
   IsOptional,
   IsBoolean,
   Validate,
+  ValidateNested,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
-import { IsFixedFareConstraint } from './create-proyecto-receptor.dto';
+import {
+  HorarioProyectoDto,
+  IsFixedFareConstraint,
+  normalizarModalidadAsistencia,
+} from './create-proyecto-receptor.dto';
+import { ModalidadAsistencia } from '../entities/proyecto-receptor.entity';
 
 export class UpdateProyectoReceptorDto {
   @IsOptional()
@@ -98,4 +106,34 @@ export class UpdateProyectoReceptorDto {
   })
   @IsBoolean()
   activo?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HorarioProyectoDto)
+  horarios_disponibles?: HorarioProyectoDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HorarioProyectoDto)
+  horariosDisponibles?: HorarioProyectoDto[];
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    normalizarModalidadAsistencia(value),
+  )
+  @IsEnum(ModalidadAsistencia, {
+    message: 'modalidad_asistencia debe ser DIGITAL o MANUAL',
+  })
+  modalidad_asistencia?: ModalidadAsistencia;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    normalizarModalidadAsistencia(value),
+  )
+  @IsEnum(ModalidadAsistencia, {
+    message: 'modalidadAsistencia debe ser DIGITAL o MANUAL',
+  })
+  modalidadAsistencia?: ModalidadAsistencia;
 }

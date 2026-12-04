@@ -38,6 +38,7 @@ DROP TABLE IF EXISTS semestres CASCADE;
 
 -- Eliminar Tipos ENUM si existen
 DROP TYPE IF EXISTS notificaciones_movimiento_tipo_notificacion_enum CASCADE;
+DROP TYPE IF EXISTS modalidad_asistencia_enum CASCADE;
 DROP TYPE IF EXISTS asignaciones_ubicacion_estado_enum CASCADE;
 DROP TYPE IF EXISTS estado_pago_pasajes_enum CASCADE;
 DROP TYPE IF EXISTS color_semaforo_enum CASCADE;
@@ -160,10 +161,16 @@ CREATE TYPE condicion_voluntario_enum AS ENUM (
     'ANTIGUO'
 );
 
+CREATE TYPE modalidad_asistencia_enum AS ENUM (
+    'DIGITAL',
+    'MANUAL'
+);
+
 CREATE TYPE asignaciones_ubicacion_estado_enum AS ENUM (
     'Activo',
     'Reasignado',
-    'Retirado'
+    'Retirado',
+    'Abandono'
 );
 
 CREATE TYPE notificaciones_movimiento_tipo_notificacion_enum AS ENUM (
@@ -308,6 +315,8 @@ CREATE TABLE proyectos_receptores (
     cupo_ocupado INT DEFAULT 0 NOT NULL CHECK (cupo_ocupado >= 0),
     catolider_titular_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
     catolider_aprendiz_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
+    horarios_disponibles JSONB DEFAULT '[]'::jsonb NOT NULL,
+    modalidad_asistencia modalidad_asistencia_enum DEFAULT 'DIGITAL' NOT NULL,
     activo BOOLEAN DEFAULT TRUE NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -487,6 +496,10 @@ CREATE TABLE asignaciones_ubicacion (
     habilitado_campo BOOLEAN DEFAULT FALSE NOT NULL,
     estado asignaciones_ubicacion_estado_enum DEFAULT 'Activo' NOT NULL,
     activo BOOLEAN DEFAULT TRUE NOT NULL,
+    motivo_baja TEXT,
+    observaciones_baja TEXT,
+    fecha_baja TIMESTAMP WITH TIME ZONE,
+    baja_registrada_por_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
@@ -770,7 +783,7 @@ CREATE INDEX idx_documentos_gestion_envio ON documentos_voluntario(semestre, env
 -- AlinearEsquemaConEntidades1795392000002
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'asignaciones_ubicacion_estado_enum') THEN
-    CREATE TYPE "asignaciones_ubicacion_estado_enum" AS ENUM ('Activo', 'Reasignado', 'Retirado');
+    CREATE TYPE "asignaciones_ubicacion_estado_enum" AS ENUM ('Activo', 'Reasignado', 'Retirado', 'Abandono');
   END IF;
 END $$;;
 
@@ -1168,6 +1181,26 @@ ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "id_conciliacion" i
 ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
 
 ALTER TABLE "liquidaciones_pasajes" ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now();
+
+-- Modulo05HorariosYModalidadAsistencia1795392000013
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'modalidad_asistencia_enum') THEN
+    CREATE TYPE "modalidad_asistencia_enum" AS ENUM ('DIGITAL', 'MANUAL');
+  END IF;
+END $$;;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'asignaciones_ubicacion_estado_enum') THEN
+    ALTER TYPE "asignaciones_ubicacion_estado_enum" ADD VALUE IF NOT EXISTS 'Abandono';
+  END IF;
+END $$;;
+
+ALTER TABLE "proyectos_receptores" ADD COLUMN IF NOT EXISTS "horarios_disponibles" jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE "proyectos_receptores" ADD COLUMN IF NOT EXISTS "modalidad_asistencia" "modalidad_asistencia_enum" NOT NULL DEFAULT 'DIGITAL';
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "motivo_baja" text;
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "observaciones_baja" text;
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "fecha_baja" TIMESTAMP WITH TIME ZONE;
+ALTER TABLE "asignaciones_ubicacion" ADD COLUMN IF NOT EXISTS "baja_registrada_por_id" integer REFERENCES "usuarios"("id") ON DELETE SET NULL;
 
 -- ====================================================================
 -- 24. DATOS SEMILLA INICIALES
