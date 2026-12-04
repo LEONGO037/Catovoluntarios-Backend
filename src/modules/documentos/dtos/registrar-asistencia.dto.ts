@@ -1,5 +1,25 @@
-import { IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { EstadoInduccion } from '../entities/asistencia-induccion.entity';
+
+export class AsistenciaSesionItemDto {
+  @IsInt()
+  @Min(1)
+  sesionId: number;
+
+  @IsBoolean()
+  asistio: boolean;
+}
 
 export class RegistrarAsistenciaInduccionDto {
   @IsOptional()
@@ -33,7 +53,17 @@ export class RegistrarAsistenciaInduccionDto {
   @IsOptional()
   estadoInduccion?: EstadoInduccion;
 
+  @IsBoolean()
+  @IsOptional()
+  reprogramar?: boolean;
+
   @IsString()
   @IsOptional()
   observaciones?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AsistenciaSesionItemDto)
+  asistencias?: AsistenciaSesionItemDto[];
 }

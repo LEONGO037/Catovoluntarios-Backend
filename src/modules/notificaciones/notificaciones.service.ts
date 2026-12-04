@@ -16,7 +16,7 @@ import {
 import { NotificacionEntity } from './notificacion.entity';
 
 const tipoDocumento = {
-  [TipoDocumento.POLIZA_ACCIDENTES_APC7083]: 'Póliza de seguro',
+  [TipoDocumento.POLIZA_ACCIDENTES_APC7083]: 'Póliza de Seguro contra Accidentes',
   [TipoDocumento.COMPROMISO_VOLUNTARIADO]: 'Carta de compromiso',
   [TipoDocumento.CI_ANVERSO_REVERSO]: 'Fotocopia de CI',
   [TipoDocumento.CARTA_AUTORIZACION_PADRES_MENOR]: 'Autorización para menor',

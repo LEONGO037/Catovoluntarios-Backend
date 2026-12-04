@@ -29,6 +29,7 @@ import { Role } from '../../common/enums/role.enum';
 import { UploadDocumentoDto } from './dtos/upload-documento.dto';
 import { ValidarDocumentoDto } from './dtos/validar-documento.dto';
 import { CreateSesionInduccionDto } from './dtos/create-sesion-induccion.dto';
+import { UpdateSesionInduccionDto } from './dtos/update-sesion-induccion.dto';
 import { RegistrarAsistenciaInduccionDto } from './dtos/registrar-asistencia.dto';
 import { EnviarDocumentosDto } from './dtos/enviar-documentos.dto';
 import { EstadoInduccion } from './entities/asistencia-induccion.entity';
@@ -113,20 +114,23 @@ export class DocumentosController {
   }
 
   @Get('bandeja-validacion')
-  @Roles(Role.ADMIN_PASTORAL)
-  async obtenerBandejaValidacion(@Query('semestre') semestre?: string) {
-    return this.documentosService.obtenerBandejaValidacion(semestre);
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  async obtenerBandejaValidacion(
+    @CurrentUser() user: UsuarioDocumentos,
+    @Query('semestre') semestre?: string,
+  ) {
+    return this.documentosService.obtenerBandejaValidacion(semestre, user);
   }
 
   @Patch(':id/validar')
-  @Roles(Role.ADMIN_PASTORAL)
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   async validarDocumento(
     @Param('id', ParseIntPipe) id: number,
-    @CurrentUser() admin: UsuarioDocumentos,
+    @CurrentUser() actor: UsuarioDocumentos,
     @Body() dto: ValidarDocumentoDto,
     @Query('semestre') semestre?: string,
   ) {
-    return this.documentosService.validarDocumento(id, admin.id, dto, semestre);
+    return this.documentosService.validarDocumento(id, actor.id, dto, semestre, actor);
   }
 
   @Get('induccion/sesiones')
@@ -142,13 +146,24 @@ export class DocumentosController {
   }
 
   @Post('induccion/sesiones')
-  @Roles(Role.ADMIN_PASTORAL)
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   async crearSesion(
     @Body() dto: CreateSesionInduccionDto,
     @CurrentUser() user: UsuarioDocumentos,
     @Query('semestre') semestre?: string,
   ) {
     return this.documentosService.crearSesionInduccion(dto, user, semestre);
+  }
+
+  @Patch('induccion/sesiones/:id')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  async editarSesion(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateSesionInduccionDto,
+    @CurrentUser() user: UsuarioDocumentos,
+    @Query('semestre') semestre?: string,
+  ) {
+    return this.documentosService.editarSesionInduccion(id, dto, user, semestre);
   }
 
   @Get('induccion/participantes')
@@ -170,6 +185,16 @@ export class DocumentosController {
   @Post('induccion/asistencia')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   async registrarAsistencia(
+    @Body() dto: RegistrarAsistenciaInduccionDto,
+    @CurrentUser() user: UsuarioDocumentos,
+    @Query('semestre') semestre?: string,
+  ) {
+    return this.documentosService.registrarAsistenciaInduccion(dto, user, semestre);
+  }
+
+  @Post('induccion/asistencia/masiva')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  async registrarAsistenciaMasiva(
     @Body() dto: RegistrarAsistenciaInduccionDto,
     @CurrentUser() user: UsuarioDocumentos,
     @Query('semestre') semestre?: string,
