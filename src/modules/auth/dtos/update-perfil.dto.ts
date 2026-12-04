@@ -27,6 +27,6 @@ export class UpdatePerfilDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(255)
-  direccion?: string;
+  @MaxLength(200)
+  zonaResidencia?: string;
 }

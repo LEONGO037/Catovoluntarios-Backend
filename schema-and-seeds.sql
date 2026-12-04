@@ -237,7 +237,6 @@ CREATE TABLE usuarios (
     segundo_apellido VARCHAR(100),
     rol rol_usuario_enum DEFAULT 'POSTULANTE' NOT NULL,
     telefono VARCHAR(20),
-    direccion VARCHAR(255),
     carrera VARCHAR(150),
     semestre_ingreso VARCHAR(20) DEFAULT '2/2026',
     activo BOOLEAN DEFAULT TRUE NOT NULL,

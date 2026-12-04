@@ -62,9 +62,6 @@ export class UserEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 20, nullable: true })
   telefono?: string;
 
-  @Column({ type: 'varchar', length: 255, nullable: true })
-  direccion?: string;
-
   @Column({ type: 'varchar', length: 150, nullable: true })
   carrera?: string;
 

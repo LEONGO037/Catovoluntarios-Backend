@@ -419,7 +419,6 @@ export class UsersService implements OnModuleInit {
       segundoApellido?: string;
       email: string;
       telefono?: string;
-      direccion?: string;
     },
   ): Promise<UserEntity> {
     const usuario = await this.findById(id);
@@ -442,7 +441,6 @@ export class UsersService implements OnModuleInit {
     usuario.segundoApellido = data.segundoApellido?.trim() || undefined;
     usuario.email = emailNormalizado;
     usuario.telefono = data.telefono?.trim() || undefined;
-    usuario.direccion = data.direccion?.trim() || undefined;
 
     return this.usersRepository.save(usuario);
   }

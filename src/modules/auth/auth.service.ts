@@ -4,6 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { DataSource } from 'typeorm';
 import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
 import { LoginDto } from './dtos/login.dto';
@@ -22,6 +23,7 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
+    private readonly dataSource: DataSource,
   ) {}
 
   async login(loginDto: LoginDto) {
@@ -73,7 +75,6 @@ export class AuthService {
         segundoApellido: user.segundoApellido,
         carrera: user.carrera,
         telefono: user.telefono,
-        direccion: user.direccion,
         debeCambiarPassword: Boolean(user.debeCambiarPassword),
         ...proyectoInfo,
       },
@@ -168,6 +169,10 @@ export class AuthService {
       throw new UnauthorizedException('Usuario no encontrado.');
     }
     const proyectoInfo = await this.usersService.getProyectoAsignadoInfo(user);
+    const zonaRows: { zona_residencia: string }[] = await this.dataSource.query(
+      'SELECT zona_residencia FROM postulaciones WHERE user_id = $1 ORDER BY id DESC LIMIT 1',
+      [userId],
+    );
 
     return {
       id: user.id,
@@ -181,7 +186,7 @@ export class AuthService {
       primerApellido: user.primerApellido,
       segundoApellido: user.segundoApellido ?? '',
       telefono: user.telefono ?? '',
-      direccion: user.direccion ?? '',
+      zonaResidencia: zonaRows[0]?.zona_residencia ?? '',
       carrera: user.carrera ?? '',
       debeCambiarPassword: Boolean(user.debeCambiarPassword),
       ...proyectoInfo,
@@ -191,6 +196,17 @@ export class AuthService {
   async actualizarMiPerfil(userId: number, dto: UpdatePerfilDto) {
     const actualizado = await this.usersService.updatePerfil(userId, dto);
     const proyectoInfo = await this.usersService.getProyectoAsignadoInfo(actualizado);
+
+    if (dto.zonaResidencia !== undefined && dto.zonaResidencia.trim()) {
+      await this.dataSource.query(
+        `UPDATE postulaciones
+         SET zona_residencia = $1
+         WHERE id = (
+           SELECT id FROM postulaciones WHERE user_id = $2 ORDER BY id DESC LIMIT 1
+         )`,
+        [dto.zonaResidencia.trim(), userId],
+      );
+    }
 
     return {
       success: true,
@@ -205,7 +221,7 @@ export class AuthService {
         segundoApellido: actualizado.segundoApellido ?? '',
         carrera: actualizado.carrera ?? '',
         telefono: actualizado.telefono ?? '',
-        direccion: actualizado.direccion ?? '',
+        zonaResidencia: dto.zonaResidencia?.trim() ?? '',
         debeCambiarPassword: Boolean(actualizado.debeCambiarPassword),
         ...proyectoInfo,
       },

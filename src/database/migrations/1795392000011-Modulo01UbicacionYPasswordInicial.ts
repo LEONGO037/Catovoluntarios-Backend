@@ -13,19 +13,9 @@ export class Modulo01UbicacionYPasswordInicial1795392000011 implements Migration
       ALTER TABLE "usuarios"
       ADD COLUMN IF NOT EXISTS "debe_cambiar_password" boolean NOT NULL DEFAULT false
     `);
-
-    await queryRunner.query(`
-      ALTER TABLE "usuarios"
-      ADD COLUMN IF NOT EXISTS "direccion" character varying(255)
-    `);
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(`
-      ALTER TABLE "usuarios"
-      DROP COLUMN IF EXISTS "direccion"
-    `);
-
     await queryRunner.query(`
       ALTER TABLE "usuarios"
       DROP COLUMN IF EXISTS "debe_cambiar_password"
