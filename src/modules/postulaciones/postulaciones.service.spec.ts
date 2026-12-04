@@ -238,4 +238,71 @@ describe('PostulacionesService - Reglas Institucionales de Admisión', () => {
     );
     expect(savedPostulacion.semestre).toBe('1/2027');
   });
+
+  it('debe exigir unidadTrabajo para Administrativo/Docente y omitir materias obligatorias', async () => {
+    const dtoAdminSinUnidad: any = {
+      tipoRelacionUcb: TipoRelacionUcb.ADMINISTRATIVO,
+      nombres: 'Jorge',
+      primerApellido: 'Paz',
+      ci: '5544332',
+      expedido: 'LP',
+      fechaNacimiento: '1990-02-10',
+      edad: 36,
+      celular: '70123456',
+      correoElectronico: 'jorge.paz@ucb.edu.bo',
+      zonaResidencia: 'San Pedro',
+      actividadesExtracurriculares: 0,
+      experienciaVoluntariadoPrevia: false,
+      habilidadesDestacadas: [],
+      conocimientoComputacion: true,
+      tresPalabrasPersonalidad: ['Ordenado', 'Solidario', 'Atento'],
+      poblacionesInteres: ['Adultos mayores'],
+      compromisoAceptado: true,
+    };
+
+    await expect(service.create(dtoAdminSinUnidad)).rejects.toThrow(
+      'Debe especificar la unidad donde trabaja dentro de la UCB.',
+    );
+
+    const dtoAdminValido = {
+      ...dtoAdminSinUnidad,
+      unidadTrabajo: 'Pastoral Universitaria',
+      numeroMaterias: 8, // Debe ignorarse porque no es estudiante
+    };
+
+    let savedPostulacion: any = null;
+    mockDataSource.transaction.mockImplementation(async (cb: any) => {
+      const mockManager = {
+        getRepository: (entity: any) => {
+          if (entity.name === 'UserEntity' || entity.name === 'usuarios') {
+            return {
+              findOne: jest.fn().mockResolvedValue(null),
+              create: jest.fn().mockImplementation((u) => ({ ...u })),
+              save: jest.fn().mockImplementation(async (u) => ({ ...u, id: 601 })),
+            };
+          }
+          return {
+            createQueryBuilder: jest.fn().mockReturnValue({
+              where: jest.fn().mockReturnThis(),
+              getOne: jest.fn().mockResolvedValue(null),
+              getCount: jest.fn().mockResolvedValue(2),
+            }),
+            create: jest.fn().mockImplementation((p) => ({ ...p })),
+            save: jest.fn().mockImplementation(async (p) => {
+              savedPostulacion = { ...p, id: 12 };
+              return savedPostulacion;
+            }),
+          };
+        },
+      };
+      return await cb(mockManager);
+    });
+
+    const resultado = await service.create(dtoAdminValido);
+    expect(resultado).toBeDefined();
+    expect(savedPostulacion.unidadTrabajo).toBe('Pastoral Universitaria');
+    expect(savedPostulacion.carrera).toBe('N/A');
+    expect(savedPostulacion.numeroMaterias).toBe(0);
+    expect(savedPostulacion.tieneMateriasPesadas).toBe(false);
+  });
 });
