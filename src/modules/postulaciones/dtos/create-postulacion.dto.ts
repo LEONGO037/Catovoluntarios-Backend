@@ -68,23 +68,30 @@ export class CreatePostulacionDto {
   })
   correoElectronico: string;
 
-  // Carrera: Puede ser string o 'N/A' si es familiar/externo
+  // Carrera: obligatoria solo para Estudiante Regular o Titulado/Alumni
   @IsString()
   @IsOptional()
   carrera?: string;
+
+  // Unidad de trabajo: obligatoria para Docente o Administrativo
+  @IsString()
+  @IsOptional()
+  unidadTrabajo?: string;
 
   @IsString()
   @IsNotEmpty({ message: 'Debe especificar su zona de residencia' })
   zonaResidencia: string;
 
-  // Control de Carga Académica
+  // Control de Carga Académica (aplica únicamente a Estudiante Regular)
+  @IsOptional()
   @IsInt({ message: 'El número de materias debe ser un número entero' })
   @Min(0, { message: 'El número de materias no puede ser negativo' })
   @Max(10, { message: 'El número de materias no puede exceder 10' })
-  numeroMaterias: number;
+  numeroMaterias?: number;
 
+  @IsOptional()
   @IsBoolean()
-  tieneMateriasPesadas: boolean;
+  tieneMateriasPesadas?: boolean;
 
   @IsString()
   @IsOptional()

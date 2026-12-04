@@ -10,6 +10,7 @@ import { Repository, DataSource, EntityManager } from 'typeorm';
 import {
   PostulacionEntity,
   EstadoPostulacion,
+  TipoRelacionUcb,
 } from './entities/postulacion.entity';
 import { UserEntity, RolUsuario } from '../users/entities/user.entity';
 import { CreatePostulacionDto } from './dtos/create-postulacion.dto';
@@ -64,8 +65,36 @@ export class PostulacionesService {
       }
     }
 
-    // Validación de carga académica
-    if (createDto.numeroMaterias > 6) {
+    const esEstudiante = createDto.tipoRelacionUcb === TipoRelacionUcb.ESTUDIANTE_REGULAR;
+    const esTitulado = createDto.tipoRelacionUcb === TipoRelacionUcb.TITULADO_ALUMNI;
+    const esPersonalUcb =
+      createDto.tipoRelacionUcb === TipoRelacionUcb.DOCENTE ||
+      createDto.tipoRelacionUcb === TipoRelacionUcb.ADMINISTRATIVO;
+
+    // Validación condicional de Carrera / Unidad de Trabajo
+    if (
+      (esEstudiante || esTitulado) &&
+      (!createDto.carrera || createDto.carrera.trim() === '' || createDto.carrera.trim() === 'N/A')
+    ) {
+      throw new BadRequestException(
+        'Debe seleccionar su carrera universitaria UCB para continuar con la postulación.',
+      );
+    }
+
+    if (esPersonalUcb && (!createDto.unidadTrabajo || createDto.unidadTrabajo.trim() === '')) {
+      throw new BadRequestException(
+        'Debe especificar la unidad donde trabaja dentro de la UCB.',
+      );
+    }
+
+    const numeroMateriasFinal = esEstudiante ? Number(createDto.numeroMaterias ?? 0) : 0;
+    const tieneMateriasPesadasFinal = esEstudiante ? Boolean(createDto.tieneMateriasPesadas) : false;
+    const detalleMateriasPesadasFinal = esEstudiante
+      ? createDto.detalleMateriasPesadas?.trim() || undefined
+      : undefined;
+
+    // Validación de carga académica (aplica únicamente a Estudiante Regular)
+    if (esEstudiante && numeroMateriasFinal > 6) {
       throw new BadRequestException(
         'Por política institucional de Pastoral UCB, el límite máximo permitido es de 6 materias inscritas para evitar la sobrecarga académica.',
       );
@@ -114,9 +143,13 @@ export class PostulacionesService {
       const ciLimpio = createDto.ci?.trim();
 
       const carreraFinal =
-        createDto.carrera && createDto.carrera.trim() !== ''
-          ? createDto.carrera.trim()
+        esEstudiante || esTitulado
+          ? createDto.carrera!.trim()
           : 'N/A';
+
+      const unidadTrabajoFinal = esPersonalUcb
+        ? createDto.unidadTrabajo!.trim()
+        : undefined;
 
       // Buscar si el usuario ya existe por email o CI
       let usuario = await userManagerRepo.findOne({
@@ -162,6 +195,10 @@ export class PostulacionesService {
         semestre: semestreFinal,
         edadCalculada: createDto.edad,
         carrera: carreraFinal,
+        unidadTrabajo: unidadTrabajoFinal,
+        numeroMaterias: numeroMateriasFinal,
+        tieneMateriasPesadas: tieneMateriasPesadasFinal,
+        detalleMateriasPesadas: detalleMateriasPesadasFinal,
         codigoPostulacion: codigo,
         requiereAutorizacionPadres: esMenorDeEdad,
         autorizacionPadresConfirmada: esMenorDeEdad
