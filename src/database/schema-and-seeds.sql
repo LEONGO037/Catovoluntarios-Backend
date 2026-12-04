@@ -26,6 +26,8 @@ DROP TABLE IF EXISTS asignaciones_ubicacion CASCADE;
 DROP TABLE IF EXISTS asistencias_induccion CASCADE;
 DROP TABLE IF EXISTS sesiones_induccion CASCADE;
 DROP TABLE IF EXISTS documentos_voluntario CASCADE;
+DROP TABLE IF EXISTS citas_psicologia CASCADE;
+DROP TABLE IF EXISTS dias_psicologia CASCADE;
 DROP TABLE IF EXISTS evaluaciones_psicologicas CASCADE;
 DROP TABLE IF EXISTS entrevistas CASCADE;
 DROP TABLE IF EXISTS catolideres_semestre CASCADE;
@@ -393,28 +395,64 @@ CREATE TABLE entrevistas (
     -- M03: Bloque 2 de la ficha (P-08) y horarios definidos en la entrevista
     manejo_transporte TEXT,
     tiempo_semanal TEXT,
-    horarios_disponibles JSONB                                -- [{dia, horaInicio, horaFin}]
+    horarios_disponibles JSONB,                               -- [{dia, horaInicio, horaFin}]
+    -- M03: "Finalizar Entrevista" bloquea la ficha (NULL = borrador)
+    ficha_finalizada_en TIMESTAMP WITH TIME ZONE
 );
 CREATE INDEX idx_entrevistas_fecha_estado ON entrevistas (fecha_hora_programada, estado);
 
 -- ====================================================================
--- 10. TABLA: EVALUACIONES_PSICOLOGICAS (P-09: Test E-SRE y dictamen clínico)
+-- 10. TABLA: EVALUACIONES_PSICOLOGICAS (P-09: Informe psicológico y dictamen)
 -- ====================================================================
 CREATE TABLE evaluaciones_psicologicas (
     id SERIAL PRIMARY KEY,
     postulacion_id INT UNIQUE NOT NULL REFERENCES postulaciones(id) ON DELETE CASCADE,
     psicologo_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
-    puntaje_global_esre DECIMAL(5, 2),
-    subdimensiones_esre JSONB,                                 -- Socialización, eficacia, proactividad, etc.
-    dictamen dictamen_psicologico_enum NOT NULL,
-    -- Campo crítico para ubicación inteligente
-    poblaciones_sugeridas poblacion_sugerida_enum[] NOT NULL, -- Poblaciones aptas (mínimo 1)
+    puntaje_global_esre DECIMAL(5, 2),                         -- Legado E-SRE (sin uso)
+    subdimensiones_esre JSONB,                                 -- Legado E-SRE (sin uso)
+    dictamen dictamen_psicologico_enum NOT NULL,               -- APROBADO | OBSERVADO | NO_HABILITADO (= Rechazado)
+    -- Leído por Ubicación; ya no es obligatorio (legado E-SRE)
+    poblaciones_sugeridas poblacion_sugerida_enum[] NOT NULL DEFAULT '{}',
     observaciones_confidenciales TEXT,
-    -- Enlace Cloudflare R2 para el informe psicológico en PDF
+    -- Referencia privada al informe psicológico (Word o PDF)
     informe_pdf_url VARCHAR(1000) NOT NULL,
-    CONSTRAINT chk_eval_poblaciones_minimo CHECK (cardinality(poblaciones_sugeridas) >= 1)
+    informe_nombre_original VARCHAR(255),
+    informe_mime VARCHAR(100),
+    dictaminado_en TIMESTAMP WITH TIME ZONE,
+    alta_notificada_en TIMESTAMP WITH TIME ZONE                -- Alta de Catovoluntario notificada
 );
 CREATE INDEX idx_eval_poblaciones_sugeridas ON evaluaciones_psicologicas USING GIN (poblaciones_sugeridas);
+
+-- ====================================================================
+-- 10.1 TABLA: DIAS_PSICOLOGIA (P-09: los 2 días psicológicos de la gestión)
+-- ====================================================================
+CREATE TABLE dias_psicologia (
+    id SERIAL PRIMARY KEY,
+    gestion VARCHAR(20) NOT NULL REFERENCES semestres(codigo) ON UPDATE CASCADE,
+    numero SMALLINT NOT NULL CHECK (numero IN (1, 2)),
+    fecha DATE NOT NULL,
+    hora_inicio TIME NOT NULL,
+    hora_fin TIME NOT NULL,
+    creado_por INT REFERENCES usuarios(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    CONSTRAINT uq_dias_psicologia_gestion_numero UNIQUE (gestion, numero),
+    CONSTRAINT uq_dias_psicologia_gestion_fecha UNIQUE (gestion, fecha),
+    CONSTRAINT chk_dias_psicologia_horario CHECK (hora_fin > hora_inicio)
+);
+
+-- ====================================================================
+-- 10.2 TABLA: CITAS_PSICOLOGIA (P-09: postulante Apto citado a un día)
+-- ====================================================================
+CREATE TABLE citas_psicologia (
+    id SERIAL PRIMARY KEY,
+    postulacion_id INT UNIQUE NOT NULL REFERENCES postulaciones(id) ON DELETE CASCADE,
+    dia_psicologia_id INT NOT NULL REFERENCES dias_psicologia(id) ON DELETE RESTRICT,
+    asignado_por INT REFERENCES usuarios(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_citas_psicologia_dia ON citas_psicologia (dia_psicologia_id);
 
 -- ====================================================================
 -- 11. TABLA: DOCUMENTOS_VOLUNTARIO (P-10, P-11: Carga y validación de pólizas)

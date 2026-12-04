@@ -5,11 +5,10 @@ import {
   PoblacionSugerida,
 } from '../enums/entrevistas.enums';
 import { HorarioDisponible } from '../entities/entrevista.entity';
-import { SubdimensionesEsre } from '../entities/evaluacion-psicologica.entity';
-import { CatoliderActivo } from '../../../simulados-m03/lecturas-externas.service';
+import { CatoliderActivo } from '../lecturas/lecturas-m03.service';
 
 // ---------- P-07 ----------
-/** Entrevistador que ya tiene una cita en la franja (solo se informa al personal). */
+/** Entrevistador que ya tomó una cita en la franja (solo se informa al personal). */
 export interface EntrevistadorOcupado {
   catoliderId: number;
   nombreCompleto: string;
@@ -19,12 +18,13 @@ export interface EntrevistadorOcupado {
 export interface FranjaDisponible {
   inicio: string; // ISO 8601
   hora: string; // HH:mm local
+  /** Citas que admite el bloque: min(entrevistadores activos de la gestión, 4). */
   capacidad: number;
   ocupadas: number;
   libres: number;
   pasada: boolean;
   disponible: boolean;
-  /** Vacío para el Postulante (privacidad). */
+  /** Vacío para el Postulante (privacidad) y mientras nadie pulse "Entrevistar". */
   entrevistadoresOcupados: EntrevistadorOcupado[];
 }
 
@@ -59,7 +59,8 @@ export interface PostulanteCita {
 /** Postulante que puede recibir turno en el modal de asignación (P-07). */
 export interface PostulanteAsignable extends PostulanteCita {
   /** null: sin cita previa. NO_ASISTIO o REPROGRAMADA: se le da un turno nuevo sobre la misma fila. */
-  estadoCitaPrevia: EstadoCitaEntrevista.NO_ASISTIO | EstadoCitaEntrevista.REPROGRAMADA | null;
+  estadoCitaPrevia:
+    EstadoCitaEntrevista.NO_ASISTIO | EstadoCitaEntrevista.REPROGRAMADA | null;
   entrevistaId: number | null;
 }
 
@@ -69,11 +70,24 @@ export interface CitaVista {
   fecha: string; // YYYY-MM-DD local
   hora: string; // HH:mm local
   estado: EstadoCitaEntrevista;
+  /** Entrevistador: null hasta que alguien pulsa "Entrevistar" (la interfaz muestra "Pendiente"). */
   catoliderId: number | null;
   catoliderNombre: string | null;
   postulante: PostulanteCita;
+  /** La ficha tiene veredicto (dictamen) registrado. */
   fichaRegistrada: boolean;
+  /** "Finalizar Entrevista" ya se pulsó: la ficha es de solo lectura. */
+  fichaFinalizada: boolean;
+  /** Veredicto de la entrevista: RECOMENDADO = Apto, RECOMENDADO_CON_OBSERVACION = Observado, NO_RECOMENDADO = No Apto. */
+  dictamen: DictamenEntrevista | null;
+  proyectoSugeridoId: number | null;
+  proyectoSugeridoNombre: string | null;
+  /** Agendar, reprogramar y marcar estado: Administración Pastoral y cualquier Catolíder. */
   puedeGestionar: boolean;
+  /** Botón "Entrevistar": la cita está libre o ya es del usuario, y la ficha no está finalizada. */
+  puedeEntrevistar: boolean;
+  /** Llenar la ficha: Administración Pastoral o el entrevistador asignado, mientras no esté finalizada. */
+  puedeEditarFicha: boolean;
 }
 
 export interface CitasDelDia {
@@ -105,6 +119,8 @@ export interface FichaEntrevista {
   proyectoReceptorSugeridoId: number | null;
   proyectoReceptorSugeridoNombre: string | null;
   dictamen: DictamenEntrevista | null;
+  /** ISO 8601 o null (borrador). */
+  finalizadaEn: string | null;
 }
 
 export interface DetalleEntrevista {
@@ -112,34 +128,66 @@ export interface DetalleEntrevista {
   ficha: FichaEntrevista;
 }
 
-// ---------- P-09 ----------
-export interface PostulanteEvaluable extends PostulanteCita {
-  fechaEntrevista: string;
-  dictamenEntrevista: DictamenEntrevista | null;
-  evaluacion: { id: number; dictamen: DictamenPsicologico } | null;
+// ---------- P-09: días psicológicos ----------
+export interface CitadoPsicologia extends PostulanteCita {
+  contacto: string | null;
 }
 
+export interface DiaPsicologiaVista {
+  id: number;
+  numero: number;
+  gestion: string;
+  fecha: string; // YYYY-MM-DD
+  horaInicio: string; // HH:mm
+  horaFin: string; // HH:mm
+  citados: CitadoPsicologia[];
+}
+
+export interface DiasPsicologia {
+  gestion: string;
+  dias: DiaPsicologiaVista[];
+}
+
+// ---------- P-09: informes y dictamen ----------
 export interface EvaluacionVista {
   id: number;
   postulacionId: number;
-  puntajeGlobalEsre: number | null;
-  subdimensionesEsre: SubdimensionesEsre | null;
+  /** APROBADO = Aprobado, OBSERVADO = Observado, NO_HABILITADO = Rechazado. */
   dictamen: DictamenPsicologico;
-  poblacionesSugeridas: PoblacionSugerida[];
-  observacionesConfidenciales: string | null;
+  informeNombre: string;
+  informeMime: string;
+  dictaminadoEn: string | null;
   registradoPorId: number | null;
   registradoPorNombre: string | null;
-  nombreInforme: string;
+  /** El alta de Catovoluntario (clave temporal, notificación y correo) ya se envió. */
+  altaNotificada: boolean;
 }
 
-export interface FichaPsicologica {
-  postulante: PostulanteCita;
-  fechaEntrevista: string | null;
-  dictamenEntrevista: DictamenEntrevista | null;
-  nombreInformeEsperado: string;
+/** Postulante con veredicto de entrevista Apto: entra a la etapa psicológica. */
+export interface PostulantePsicologia extends PostulanteCita {
+  entrevistaId: number;
+  fechaEntrevista: string; // ISO 8601
+  diaPsicologia: { id: number; numero: number; fecha: string } | null;
   evaluacion: EvaluacionVista | null;
 }
 
+/**
+ * Resultado del alta tras guardar el dictamen:
+ * - NO_APLICA: dictamen Rechazado.
+ * - NOTIFICADA: se activó la cuenta y se envió la clave temporal ahora.
+ * - YA_NOTIFICADA: el alta se había enviado antes; no se reenvía.
+ * - PENDIENTE_NOTIFICACION: la cuenta quedó como VOLUNTARIO pero falló la clave o el aviso;
+ *   volver a guardar el dictamen lo reintenta.
+ */
+export type EstadoAlta =
+  'NO_APLICA' | 'NOTIFICADA' | 'YA_NOTIFICADA' | 'PENDIENTE_NOTIFICACION';
+
+export interface ResultadoDictamen {
+  evaluacion: EvaluacionVista;
+  alta: EstadoAlta;
+}
+
+/** Consulta por población sugerida y/o dictamen (insumo para Ubicación). Forma conservada. */
 export interface EvaluacionListado {
   id: number;
   postulante: PostulanteCita;

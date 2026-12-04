@@ -41,7 +41,11 @@ export class EntrevistaEntity {
   @Column({ type: 'int', name: 'apertura_religiosa_escala', nullable: true })
   aperturaReligiosaEscala: number | null;
 
-  @Column({ type: 'int', name: 'proyecto_receptor_sugerido_id', nullable: true })
+  @Column({
+    type: 'int',
+    name: 'proyecto_receptor_sugerido_id',
+    nullable: true,
+  })
   proyectoReceptorSugeridoId: number | null;
 
   @Column({ type: 'text', name: 'observaciones_motivacion', nullable: true })
@@ -50,10 +54,18 @@ export class EntrevistaEntity {
   @Column({ type: 'text', name: 'observaciones_compromiso', nullable: true })
   observacionesCompromiso: string | null;
 
-  @Column({ type: 'text', name: 'observaciones_trabajo_equipo', nullable: true })
+  @Column({
+    type: 'text',
+    name: 'observaciones_trabajo_equipo',
+    nullable: true,
+  })
   observacionesTrabajoEquipo: string | null;
 
-  @Column({ type: 'text', name: 'observaciones_recomendaciones', nullable: true })
+  @Column({
+    type: 'text',
+    name: 'observaciones_recomendaciones',
+    nullable: true,
+  })
   observacionesRecomendaciones: string | null;
 
   @Column({
@@ -73,4 +85,12 @@ export class EntrevistaEntity {
 
   @Column({ type: 'jsonb', name: 'horarios_disponibles', nullable: true })
   horariosDisponibles: HorarioDisponible[] | null;
+
+  // ---- Migración 1795392000014: "Finalizar Entrevista" (NULL = borrador) ----
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'ficha_finalizada_en',
+    nullable: true,
+  })
+  fichaFinalizadaEn: Date | null;
 }

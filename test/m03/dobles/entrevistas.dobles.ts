@@ -10,9 +10,9 @@ import { EntrevistasService } from '../../../src/modules/entrevistas/entrevistas
 import type { NotificadorCitasService } from '../../../src/modules/entrevistas/notificaciones/notificador-citas.service';
 import type { UsuarioAutenticado } from '../../../src/modules/entrevistas/types/usuario-autenticado';
 import type {
-  LecturasExternasService,
+  LecturasM03Service,
   PostulanteResumen,
-} from '../../../src/simulados-m03/lecturas-externas.service';
+} from '../../../src/modules/entrevistas/lecturas/lecturas-m03.service';
 
 export const GESTION = '2/2026';
 
@@ -22,17 +22,43 @@ export const AHORA = new Date('2026-11-20T12:00:00.000Z');
 export const LUNES_12_00 = '2026-11-23T16:00:00.000Z';
 export const LUNES_12_30 = '2026-11-23T16:30:00.000Z';
 
-export const ADMIN: UsuarioAutenticado = { id: 1, email: 'admin@example.com', rol: Role.ADMIN_PASTORAL, nombres: 'Admin', ci: '1' };
-export const CATOLIDER_UNO: UsuarioAutenticado = { id: 2, email: 'c1@example.com', rol: Role.CATOLIDER, nombres: 'Uno', ci: '2' };
-export const CATOLIDER_DOS: UsuarioAutenticado = { id: 3, email: 'c2@example.com', rol: Role.CATOLIDER, nombres: 'Dos', ci: '3' };
-export const POSTULANTE: UsuarioAutenticado = { id: 4, email: 'p@example.com', rol: Role.POSTULANTE, nombres: 'Postulante', ci: '4' };
+export const ADMIN: UsuarioAutenticado = {
+  id: 1,
+  email: 'admin@example.com',
+  rol: Role.ADMIN_PASTORAL,
+  nombres: 'Admin',
+  ci: '1',
+};
+export const CATOLIDER_UNO: UsuarioAutenticado = {
+  id: 2,
+  email: 'c1@example.com',
+  rol: Role.CATOLIDER,
+  nombres: 'Uno',
+  ci: '2',
+};
+export const CATOLIDER_DOS: UsuarioAutenticado = {
+  id: 3,
+  email: 'c2@example.com',
+  rol: Role.CATOLIDER,
+  nombres: 'Dos',
+  ci: '3',
+};
+export const POSTULANTE: UsuarioAutenticado = {
+  id: 4,
+  email: 'p@example.com',
+  rol: Role.POSTULANTE,
+  nombres: 'Postulante',
+  ci: '4',
+};
 
 export const CATOLIDERES = [
   { userId: 2, nombreCompleto: 'Catolíder Uno' },
   { userId: 3, nombreCompleto: 'Catolíder Dos' },
 ];
 
-export function crearPostulante(parcial: Partial<PostulanteResumen> = {}): PostulanteResumen {
+export function crearPostulante(
+  parcial: Partial<PostulanteResumen> = {},
+): PostulanteResumen {
   return {
     postulacionId: 10,
     userId: 4,
@@ -47,11 +73,13 @@ export function crearPostulante(parcial: Partial<PostulanteResumen> = {}): Postu
   };
 }
 
-export function crearEntrevista(parcial: Partial<EntrevistaEntity> = {}): EntrevistaEntity {
+export function crearEntrevista(
+  parcial: Partial<EntrevistaEntity> = {},
+): EntrevistaEntity {
   return Object.assign(new EntrevistaEntity(), {
     id: 7,
     postulacionId: 10,
-    catoliderId: 2,
+    catoliderId: null,
     fechaHoraProgramada: new Date(LUNES_12_00),
     estado: EstadoCitaEntrevista.PROGRAMADA,
     aperturaReligiosaEscala: null,
@@ -64,6 +92,7 @@ export function crearEntrevista(parcial: Partial<EntrevistaEntity> = {}): Entrev
     manejoTransporte: null,
     tiempoSemanal: null,
     horariosDisponibles: null,
+    fichaFinalizadaEn: null,
     ...parcial,
   });
 }
@@ -78,29 +107,53 @@ export function crearContexto() {
   const manager = {
     query: jest.fn().mockResolvedValue([]),
     find: jest.fn().mockResolvedValue([]),
-    create: jest.fn((_clase: unknown, datos: Partial<EntrevistaEntity>) => crearEntrevista({ id: undefined, ...datos })),
-    save: jest.fn(async (e: EntrevistaEntity) => ({ ...e, id: e.id ?? 99 }) as EntrevistaEntity),
+    findOne: jest.fn().mockResolvedValue(null),
+    create: jest.fn((_clase: unknown, datos: Partial<EntrevistaEntity>) =>
+      crearEntrevista({ id: undefined, ...datos }),
+    ),
+    save: jest.fn(
+      async (e: EntrevistaEntity) =>
+        ({ ...e, id: e.id ?? 99 }) as EntrevistaEntity,
+    ),
   };
   const dataSource = {
-    transaction: jest.fn((cb: (m: EntityManager) => unknown) => cb(manager as unknown as EntityManager)),
+    transaction: jest.fn((cb: (m: EntityManager) => unknown) =>
+      cb(manager as unknown as EntityManager),
+    ),
   };
   const postulante = crearPostulante();
   const lecturas = {
-    resolverGestion: jest.fn(async (codigo?: string) => ({ id: 1, codigo: codigo ?? GESTION })),
+    resolverGestion: jest.fn(async (codigo?: string) => ({
+      id: 1,
+      codigo: codigo ?? GESTION,
+    })),
     obtenerPostulacionActivaDeUsuario: jest.fn().mockResolvedValue(postulante),
     obtenerPostulante: jest.fn().mockResolvedValue(postulante),
-    obtenerPostulantes: jest.fn(async (ids: number[]) => new Map(ids.map((id) => [id, crearPostulante({ postulacionId: id })]))),
+    obtenerPostulantes: jest.fn(
+      async (ids: number[]) =>
+        new Map(ids.map((id) => [id, crearPostulante({ postulacionId: id })])),
+    ),
     listarPostulacionesAptas: jest.fn().mockResolvedValue([]),
     listarCatoliderActivos: jest.fn().mockResolvedValue(CATOLIDERES),
-    obtenerNombresUsuarios: jest.fn(async (ids: number[]) => new Map(ids.map((id) => [id, `Usuario ${id}`]))),
-    obtenerProyectoReceptor: jest.fn().mockResolvedValue({ id: 5, nombreProyecto: 'Proyecto Receptor A' }),
+    obtenerNombresUsuarios: jest.fn(
+      async (ids: number[]) => new Map(ids.map((id) => [id, `Usuario ${id}`])),
+    ),
+    obtenerProyectoReceptor: jest
+      .fn()
+      .mockResolvedValue({ id: 5, nombreProyecto: 'Proyecto Receptor A' }),
+    obtenerNombresProyectos: jest.fn(
+      async (ids: number[]) => new Map(ids.map((id) => [id, `Proyecto ${id}`])),
+    ),
+    listarProyectosReceptores: jest
+      .fn()
+      .mockResolvedValue([{ id: 5, nombreProyecto: 'Proyecto Receptor A' }]),
   };
   const notificador = { notificar: jest.fn().mockResolvedValue(undefined) };
 
   const servicio = new EntrevistasService(
     repo as unknown as Repository<EntrevistaEntity>,
     dataSource as unknown as DataSource,
-    lecturas as unknown as LecturasExternasService,
+    lecturas as unknown as LecturasM03Service,
     notificador as unknown as NotificadorCitasService,
   );
   return { servicio, repo, manager, dataSource, lecturas, notificador };

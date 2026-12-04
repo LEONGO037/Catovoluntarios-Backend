@@ -31,11 +31,15 @@ describe('Avisos de citas a través de NotificadorCitasService (unitarias, adapt
     ).resolves.toBeUndefined();
   });
 
-  it('al agendar avisa al postulante y al Catolíder después de guardar', async () => {
+  it('al agendar avisa solo al postulante (aún no hay entrevistador) después de guardar', async () => {
     const { servicio, notificador, manager } = crearContexto();
-    await servicio.agendar(ADMIN, { fechaHora: LUNES_12_00, postulacionId: 10, catoliderId: 2 }, '2/2026');
+    await servicio.agendar(
+      ADMIN,
+      { fechaHora: LUNES_12_00, postulacionId: 10 },
+      '2/2026',
+    );
 
-    expect(notificador.notificar).toHaveBeenCalledTimes(2);
+    expect(notificador.notificar).toHaveBeenCalledTimes(1);
     expect(notificador.notificar).toHaveBeenCalledWith({
       destinatarioId: 4,
       titulo: 'Entrevista agendada',
@@ -44,59 +48,87 @@ describe('Avisos de citas a través de NotificadorCitasService (unitarias, adapt
       enlace: '/entrevistas',
       gestion: '2/2026',
     });
-    expect(notificador.notificar).toHaveBeenCalledWith(
-      expect.objectContaining({ destinatarioId: 2, tipo: 'CITA_AGENDADA', enlace: '/entrevistas?fecha=2026-11-23' }),
-    );
     // Se notifica después de que la transacción guardó la cita.
-    expect(manager.save.mock.invocationCallOrder[0]).toBeLessThan(notificador.notificar.mock.invocationCallOrder[0]);
+    expect(manager.save.mock.invocationCallOrder[0]).toBeLessThan(
+      notificador.notificar.mock.invocationCallOrder[0],
+    );
   });
 
   it('si la transacción falla no se envía ningún aviso', async () => {
     const { servicio, notificador, manager } = crearContexto();
     manager.save.mockRejectedValueOnce(new Error('fallo de base de datos'));
     await expect(
-      servicio.agendar(ADMIN, { fechaHora: LUNES_12_00, postulacionId: 10 }, '2/2026'),
+      servicio.agendar(
+        ADMIN,
+        { fechaHora: LUNES_12_00, postulacionId: 10 },
+        '2/2026',
+      ),
     ).rejects.toThrow('fallo de base de datos');
     expect(notificador.notificar).not.toHaveBeenCalled();
   });
 
   it('si el aviso falla, la cita igual queda agendada', async () => {
     const { servicio, notificador } = crearContexto();
-    notificador.notificar.mockRejectedValue(new Error('servicio de notificaciones caído'));
+    notificador.notificar.mockRejectedValue(
+      new Error('servicio de notificaciones caído'),
+    );
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     await expect(
-      servicio.agendar(ADMIN, { fechaHora: LUNES_12_00, postulacionId: 10 }, '2/2026'),
+      servicio.agendar(
+        ADMIN,
+        { fechaHora: LUNES_12_00, postulacionId: 10 },
+        '2/2026',
+      ),
     ).resolves.toMatchObject({ estado: EstadoCitaEntrevista.PROGRAMADA });
   });
 
-  it('al reprogramar con cambio de entrevistador avisa al postulante, al nuevo y al anterior', async () => {
-    const { servicio, repo, manager, notificador } = crearContexto();
+  it('al reprogramar una cita que tenía entrevistador avisa al postulante y libera al anterior', async () => {
+    const { servicio, repo, notificador } = crearContexto();
     repo.findOne.mockResolvedValue(crearEntrevista({ catoliderId: 2 }));
-    manager.find.mockResolvedValueOnce([crearEntrevista({ id: 70, postulacionId: 70, catoliderId: 2 })]);
 
     await servicio.reprogramar(ADMIN, 7, { fechaHora: LUNES_12_30 });
 
-    const tipos = notificador.notificar.mock.calls.map(([aviso]) => [aviso.destinatarioId, aviso.tipo]);
+    const tipos = notificador.notificar.mock.calls.map(([aviso]) => [
+      aviso.destinatarioId,
+      aviso.tipo,
+    ]);
     expect(tipos).toEqual([
       [4, 'CITA_REPROGRAMADA'],
-      [3, 'CITA_REPROGRAMADA'],
       [2, 'CITA_LIBERADA'],
     ]);
+  });
+
+  it('al reprogramar una cita sin entrevistador avisa solo al postulante', async () => {
+    const { servicio, repo, notificador } = crearContexto();
+    repo.findOne.mockResolvedValue(crearEntrevista());
+    await servicio.reprogramar(CATOLIDER_UNO, 7, { fechaHora: LUNES_12_30 });
+    expect(notificador.notificar).toHaveBeenCalledTimes(1);
+    expect(notificador.notificar).toHaveBeenCalledWith(
+      expect.objectContaining({ destinatarioId: 4 }),
+    );
   });
 
   it('al dejar una cita Por reprogramar avisa al postulante', async () => {
     const { servicio, repo, notificador } = crearContexto();
     repo.findOne.mockResolvedValue(crearEntrevista());
-    await servicio.cambiarEstado(CATOLIDER_UNO, 7, { estado: EstadoCitaEntrevista.REPROGRAMADA });
+    await servicio.cambiarEstado(CATOLIDER_UNO, 7, {
+      estado: EstadoCitaEntrevista.REPROGRAMADA,
+    });
     expect(notificador.notificar).toHaveBeenCalledWith(
-      expect.objectContaining({ destinatarioId: 4, tipo: 'CITA_POR_REPROGRAMAR', enlace: '/entrevistas' }),
+      expect.objectContaining({
+        destinatarioId: 4,
+        tipo: 'CITA_POR_REPROGRAMAR',
+        enlace: '/entrevistas',
+      }),
     );
   });
 
   it('marcar Asistió no genera avisos', async () => {
     const { servicio, repo, notificador } = crearContexto();
     repo.findOne.mockResolvedValue(crearEntrevista());
-    await servicio.cambiarEstado(CATOLIDER_UNO, 7, { estado: EstadoCitaEntrevista.ASISTIO });
+    await servicio.cambiarEstado(CATOLIDER_UNO, 7, {
+      estado: EstadoCitaEntrevista.ASISTIO,
+    });
     expect(notificador.notificar).not.toHaveBeenCalled();
   });
 });

@@ -1,119 +1,412 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import type { Repository } from 'typeorm';
-import type { CrearEvaluacionPsicologicaDto } from '../../../src/modules/entrevistas/dtos/evaluacion-psicologica.dto';
-import { EntrevistaEntity } from '../../../src/modules/entrevistas/entities/entrevista.entity';
-import { EvaluacionPsicologicaEntity } from '../../../src/modules/entrevistas/entities/evaluacion-psicologica.entity';
+import { DictamenPsicologico } from '../../../src/modules/entrevistas/enums/entrevistas.enums';
+import { PASSWORD_POLICY_REGEX } from '../../../src/common/validators/password-policy';
 import {
-  DictamenPsicologico,
-  EstadoCitaEntrevista,
-  PoblacionSugerida,
-} from '../../../src/modules/entrevistas/enums/entrevistas.enums';
-import { ArchivoSubido, PsicologiaService } from '../../../src/modules/entrevistas/psicologia.service';
-import type { AlmacenamientoLocalService } from '../../../src/simulados-m03/almacenamiento-local.service';
-import type { LecturasExternasService } from '../../../src/simulados-m03/lecturas-externas.service';
-import { ADMIN, crearEntrevista, crearPostulante } from '../dobles/entrevistas.dobles';
+  ADMIN,
+  CATOLIDER_UNO,
+  crearPostulante,
+} from '../dobles/entrevistas.dobles';
+import {
+  archivo,
+  crearEvaluacion,
+  crearPsicologia,
+  entrevistaApta,
+} from '../dobles/psicologia.dobles';
 
-const DTO: CrearEvaluacionPsicologicaDto = {
-  postulacionId: 10,
-  puntajeGlobalEsre: 82.5,
-  socializacion: 20,
-  eficacia: 21,
-  dictamen: DictamenPsicologico.APROBADO,
-  poblacionesSugeridas: [PoblacionSugerida.ADULTOS_MAYORES, PoblacionSugerida.NINEZ_PRIMERA_INFANCIA],
-  observacionesConfidenciales: 'Reservado',
-};
+const { APROBADO, OBSERVADO, NO_HABILITADO } = DictamenPsicologico;
 
-function pdf(parcial: Partial<ArchivoSubido> = {}): ArchivoSubido {
-  const buffer = Buffer.from('%PDF-1.4 contenido de prueba');
-  return { originalname: 'Informe_Psicologico_1000004.pdf', mimetype: 'application/pdf', size: buffer.length, buffer, ...parcial };
-}
+describe('PsicologiaService.guardarInforme — informe y dictamen P-09 (unitarias)', () => {
+  it('registra el informe Word y el dictamen, dejando al usuario actual como "Registrado por"', async () => {
+    const { servicio, manager, almacenamiento } = crearPsicologia();
 
-function crearPsicologia() {
-  const evaluaciones = {
-    exists: jest.fn().mockResolvedValue(false),
-    findOne: jest.fn().mockResolvedValue(null),
-    create: jest.fn((datos: Partial<EvaluacionPsicologicaEntity>) => Object.assign(new EvaluacionPsicologicaEntity(), datos)),
-    save: jest.fn(async (e: EvaluacionPsicologicaEntity) => ({ ...e, id: e.id ?? 30 }) as EvaluacionPsicologicaEntity),
-  };
-  const entrevistas = {
-    findOne: jest.fn().mockResolvedValue(crearEntrevista({ estado: EstadoCitaEntrevista.ASISTIO })),
-  };
-  const lecturas = {
-    obtenerPostulante: jest.fn().mockResolvedValue(crearPostulante()),
-    obtenerNombresUsuarios: jest.fn(async (ids: number[]) => new Map(ids.map((id) => [id, `Usuario ${id}`]))),
-  };
-  const almacenamiento = {
-    guardar: jest.fn(async (carpeta: string, nombre: string) => `local:${carpeta}/${nombre}`),
-  };
-  const servicio = new PsicologiaService(
-    evaluaciones as unknown as Repository<EvaluacionPsicologicaEntity>,
-    entrevistas as unknown as Repository<EntrevistaEntity>,
-    lecturas as unknown as LecturasExternasService,
-    almacenamiento as unknown as AlmacenamientoLocalService,
-  );
-  return { servicio, evaluaciones, entrevistas, almacenamiento };
-}
+    const { evaluacion } = await servicio.guardarInforme(
+      CATOLIDER_UNO,
+      10,
+      { dictamen: NO_HABILITADO },
+      archivo('docx'),
+    );
 
-describe('PsicologiaService — evaluación E-SRE P-09 (unitarias, almacenamiento simulado)', () => {
-  it('registra la evaluación, guarda el PDF y deja al admin como "Registrado por"', async () => {
-    const { servicio, almacenamiento, evaluaciones } = crearPsicologia();
-
-    const vista = await servicio.crear(ADMIN, DTO, pdf());
-
-    expect(almacenamiento.guardar).toHaveBeenCalledWith('psicologia/10', 'Informe_Psicologico_1000004.pdf', expect.any(Buffer));
-    expect(evaluaciones.save).toHaveBeenCalledWith(
+    expect(almacenamiento.guardar).toHaveBeenCalledWith(
+      10,
+      'docx',
+      expect.any(Buffer),
+    );
+    expect(manager.save).toHaveBeenCalledWith(
       expect.objectContaining({
-        registradoPorId: ADMIN.id,
-        informePdfUrl: 'local:psicologia/10/Informe_Psicologico_1000004.pdf',
-        poblacionesSugeridas: ['ADULTOS_MAYORES', 'NINEZ_PRIMERA_INFANCIA'],
+        postulacionId: 10,
+        dictamen: NO_HABILITADO,
+        registradoPorId: CATOLIDER_UNO.id,
+        informePdfUrl: 'privado-m03:psicologia/10/nuevo.docx',
+        informeNombreOriginal: 'Informe Ana.docx',
+        informeMime:
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        poblacionesSugeridas: [],
+        dictaminadoEn: expect.any(Date),
       }),
     );
-    expect(vista).toMatchObject({ registradoPorNombre: 'Usuario 1', nombreInforme: 'Informe_Psicologico_1000004.pdf' });
+    expect(evaluacion.registradoPorNombre).toBe('Usuario 2');
+  });
+
+  it('la primera vez el archivo es obligatorio', async () => {
+    const { servicio, dataSource } = crearPsicologia();
+    await expect(
+      servicio.guardarInforme(ADMIN, 10, { dictamen: APROBADO }, undefined),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('solo se evalúa a postulantes con veredicto de entrevista Apto', async () => {
+    const { servicio, dias } = crearPsicologia();
+    dias.verificarApto.mockRejectedValue(new BadRequestException('no apto'));
+    await expect(
+      servicio.guardarInforme(
+        ADMIN,
+        10,
+        { dictamen: APROBADO },
+        archivo('pdf'),
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('con una evaluación previa se puede cambiar el dictamen sin volver a subir el archivo', async () => {
+    const { servicio, evaluaciones, manager, almacenamiento } =
+      crearPsicologia();
+    const previa = crearEvaluacion({ dictamen: NO_HABILITADO });
+    evaluaciones.findOne.mockResolvedValue(previa);
+    manager.findOne.mockResolvedValue(previa);
+
+    await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: NO_HABILITADO },
+      undefined,
+    );
+
+    expect(almacenamiento.guardar).not.toHaveBeenCalled();
+    expect(manager.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        informePdfUrl: 'privado-m03:psicologia/10/anterior.pdf',
+      }),
+    );
+  });
+
+  it('al reemplazar el archivo se retira el anterior después del commit', async () => {
+    const { servicio, evaluaciones, manager, almacenamiento } =
+      crearPsicologia();
+    const previa = crearEvaluacion({ dictamen: NO_HABILITADO });
+    evaluaciones.findOne.mockResolvedValue(previa);
+    manager.findOne.mockResolvedValue(previa);
+
+    await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: NO_HABILITADO },
+      archivo('pdf'),
+    );
+
+    expect(almacenamiento.eliminar).toHaveBeenCalledWith(
+      'privado-m03:psicologia/10/anterior.pdf',
+    );
+    expect(almacenamiento.eliminar.mock.invocationCallOrder[0]).toBeGreaterThan(
+      manager.save.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('si la transacción falla se borra el archivo recién subido', async () => {
+    const { servicio, manager, almacenamiento, notificaciones } =
+      crearPsicologia();
+    manager.save.mockRejectedValueOnce(new Error('fallo de base de datos'));
+    await expect(
+      servicio.guardarInforme(
+        ADMIN,
+        10,
+        { dictamen: APROBADO },
+        archivo('pdf'),
+      ),
+    ).rejects.toThrow('fallo de base de datos');
+    expect(almacenamiento.eliminar).toHaveBeenCalledWith(
+      'privado-m03:psicologia/10/nuevo.pdf',
+    );
+    expect(notificaciones.altaCatovoluntarioAprobada).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['sin PDF', undefined],
-    ['con un nombre distinto al exigido', pdf({ originalname: 'informe.pdf' })],
-    ['con tipo que no es PDF', pdf({ mimetype: 'image/png' })],
-    ['sin la firma %PDF-', pdf({ buffer: Buffer.from('no soy un pdf') })],
-  ])('rechaza el informe %s', async (_caso, archivo) => {
+    ['un PNG', archivo('png', { originalname: 'informe.png' })],
+    [
+      'un PDF con firma falsa',
+      archivo('pdf', { buffer: Buffer.from('no es pdf') }),
+    ],
+    [
+      'un .docx que en realidad es PDF',
+      archivo('docx', { buffer: Buffer.from('%PDF-1.4') }),
+    ],
+    ['un archivo sin extensión', archivo('pdf', { originalname: 'informe' })],
+    [
+      'un archivo de más de 10 MB',
+      archivo('pdf', { size: 10 * 1024 * 1024 + 1 }),
+    ],
+  ])('rechaza %s', async (_caso, subido) => {
     const { servicio, almacenamiento } = crearPsicologia();
-    await expect(servicio.crear(ADMIN, DTO, archivo)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      servicio.guardarInforme(ADMIN, 10, { dictamen: APROBADO }, subido),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(almacenamiento.guardar).not.toHaveBeenCalled();
   });
 
-  it('no se evalúa a quien no asistió a la entrevista', async () => {
-    const { servicio, entrevistas } = crearPsicologia();
-    entrevistas.findOne.mockResolvedValue(crearEntrevista({ estado: EstadoCitaEntrevista.NO_ASISTIO }));
-    await expect(servicio.crear(ADMIN, DTO, pdf())).rejects.toBeInstanceOf(BadRequestException);
+  it.each(['pdf', 'doc', 'docx'] as const)('acepta un .%s', async (ext) => {
+    const { servicio } = crearPsicologia();
+    await expect(
+      servicio.guardarInforme(
+        ADMIN,
+        10,
+        { dictamen: NO_HABILITADO },
+        archivo(ext),
+      ),
+    ).resolves.toBeDefined();
   });
 
-  it('no permite una segunda evaluación del mismo postulante', async () => {
-    const { servicio, evaluaciones } = crearPsicologia();
-    evaluaciones.exists.mockResolvedValue(true);
-    await expect(servicio.crear(ADMIN, DTO, pdf())).rejects.toBeInstanceOf(ConflictException);
+  it('acepta Word enviado como application/octet-stream si la firma es válida', async () => {
+    const { servicio } = crearPsicologia();
+    await expect(
+      servicio.guardarInforme(
+        ADMIN,
+        10,
+        { dictamen: NO_HABILITADO },
+        archivo('docx', { mimetype: 'application/octet-stream' }),
+      ),
+    ).resolves.toBeDefined();
   });
+});
 
-  it('al editar conserva las subdimensiones no enviadas y el PDF es opcional', async () => {
-    const { servicio, evaluaciones, almacenamiento } = crearPsicologia();
-    evaluaciones.findOne.mockResolvedValue(
-      Object.assign(new EvaluacionPsicologicaEntity(), {
-        id: 30,
-        postulacionId: 10,
-        registradoPorId: 1,
-        puntajeGlobalEsre: 82.5,
-        subdimensionesEsre: { socializacion: 20, eficacia: 21, proactividad: 19, gestionPersonal: 22 },
-        dictamen: DictamenPsicologico.APROBADO,
-        poblacionesSugeridas: [PoblacionSugerida.ADULTOS_MAYORES],
-        observacionesConfidenciales: null,
-        informePdfUrl: 'local:psicologia/10/Informe_Psicologico_1000004.pdf',
-      }),
+describe('Alta del Catovoluntario al guardar el dictamen (unitarias)', () => {
+  it.each([
+    [APROBADO, false],
+    [OBSERVADO, true],
+  ])(
+    '%s activa la cuenta como VOLUNTARIO, genera clave temporal y notifica (observado=%s)',
+    async (dictamen, observado) => {
+      const { servicio, manager, users, notificaciones, evaluaciones } =
+        crearPsicologia();
+
+      const { alta, evaluacion } = await servicio.guardarInforme(
+        ADMIN,
+        10,
+        { dictamen },
+        archivo('pdf'),
+      );
+
+      // Cambio de rol dentro de la transacción, solo desde POSTULANTE / INTERESADO.
+      expect(manager.query).toHaveBeenCalledWith(
+        expect.stringContaining("SET rol = 'VOLUNTARIO'"),
+        [4, ['POSTULANTE', 'INTERESADO']],
+      );
+      const [userId, clave] = users.setTemporalPassword.mock.calls[0];
+      expect(userId).toBe(4);
+      expect(clave).toMatch(PASSWORD_POLICY_REGEX);
+      expect(notificaciones.altaCatovoluntarioAprobada).toHaveBeenCalledWith({
+        userId: 4,
+        email: 'p@example.com',
+        nombres: 'Postulante',
+        semestre: '2/2026',
+        passwordTemporal: clave,
+        observado,
+      });
+      // Clave y avisos después del commit.
+      expect(
+        users.setTemporalPassword.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(manager.save.mock.invocationCallOrder[0]);
+      expect(evaluaciones.update).toHaveBeenCalledWith(30, {
+        altaNotificadaEn: expect.any(Date),
+      });
+      expect(alta).toBe('NOTIFICADA');
+      expect(evaluacion.altaNotificada).toBe(true);
+    },
+  );
+
+  it('Rechazado no otorga acceso de voluntario ni notifica', async () => {
+    const { servicio, manager, users, notificaciones } = crearPsicologia();
+
+    const { alta } = await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: NO_HABILITADO },
+      archivo('pdf'),
     );
 
-    const vista = await servicio.actualizar(30, { dictamen: DictamenPsicologico.OBSERVADO, eficacia: 15 }, undefined);
+    expect(manager.query).not.toHaveBeenCalled();
+    expect(users.setTemporalPassword).not.toHaveBeenCalled();
+    expect(notificaciones.altaCatovoluntarioAprobada).not.toHaveBeenCalled();
+    expect(alta).toBe('NO_APLICA');
+  });
 
-    expect(almacenamiento.guardar).not.toHaveBeenCalled();
-    expect(vista.dictamen).toBe(DictamenPsicologico.OBSERVADO);
-    expect(vista.subdimensionesEsre).toEqual({ socializacion: 20, eficacia: 15, proactividad: 19, gestionPersonal: 22 });
+  it('si falla el aviso, la cuenta queda activada y el alta pendiente (sin revertir)', async () => {
+    const { servicio, manager, notificaciones, evaluaciones } =
+      crearPsicologia();
+    notificaciones.altaCatovoluntarioAprobada.mockRejectedValue(
+      new Error('correo caído'),
+    );
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const { alta } = await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: APROBADO },
+      archivo('pdf'),
+    );
+
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('VOLUNTARIO'),
+      expect.any(Array),
+    );
+    expect(evaluaciones.update).not.toHaveBeenCalled();
+    expect(alta).toBe('PENDIENTE_NOTIFICACION');
+  });
+
+  it('volver a guardar con el alta pendiente reintenta el envío', async () => {
+    const { servicio, evaluaciones, manager, notificaciones, lecturas } =
+      crearPsicologia();
+    const previa = crearEvaluacion({
+      dictamen: APROBADO,
+      altaNotificadaEn: null,
+    });
+    evaluaciones.findOne.mockResolvedValue(previa);
+    manager.findOne.mockResolvedValue(previa);
+    lecturas.obtenerCuentaPostulante.mockResolvedValue({
+      userId: 4,
+      email: 'p@example.com',
+      nombres: 'Postulante',
+      rol: 'VOLUNTARIO',
+    });
+
+    const { alta } = await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: APROBADO },
+      undefined,
+    );
+
+    expect(notificaciones.altaCatovoluntarioAprobada).toHaveBeenCalledTimes(1);
+    expect(alta).toBe('NOTIFICADA');
+  });
+
+  it('un alta ya notificada no se reenvía (Aprobado → Observado)', async () => {
+    const { servicio, evaluaciones, manager, users, notificaciones } =
+      crearPsicologia();
+    const previa = crearEvaluacion({
+      dictamen: APROBADO,
+      altaNotificadaEn: new Date(),
+    });
+    evaluaciones.findOne.mockResolvedValue(previa);
+    manager.findOne.mockResolvedValue(previa);
+
+    const { alta } = await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: OBSERVADO },
+      undefined,
+    );
+
+    expect(users.setTemporalPassword).not.toHaveBeenCalled();
+    expect(notificaciones.altaCatovoluntarioAprobada).not.toHaveBeenCalled();
+    expect(alta).toBe('YA_NOTIFICADA');
+  });
+
+  it('tras el alta el dictamen no puede pasar a Rechazado', async () => {
+    const { servicio, evaluaciones, dataSource } = crearPsicologia();
+    evaluaciones.findOne.mockResolvedValue(
+      crearEvaluacion({ altaNotificadaEn: new Date() }),
+    );
+    await expect(
+      servicio.guardarInforme(
+        ADMIN,
+        10,
+        { dictamen: NO_HABILITADO },
+        undefined,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('no envía el alta a cuentas con otro rol (p. ej. Catolíder)', async () => {
+    const { servicio, lecturas, users } = crearPsicologia();
+    lecturas.obtenerCuentaPostulante.mockResolvedValue({
+      userId: 4,
+      email: 'c@example.com',
+      nombres: 'C',
+      rol: 'CATOLIDER',
+    });
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { alta } = await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: APROBADO },
+      archivo('pdf'),
+    );
+    expect(users.setTemporalPassword).not.toHaveBeenCalled();
+    expect(alta).toBe('NO_APLICA');
+  });
+});
+
+describe('PsicologiaService — listado e informe (unitarias)', () => {
+  it('lista solo postulantes Aptos, con su día psicológico y evaluación, y filtra por nombre', async () => {
+    const { servicio, dias, evaluaciones } = crearPsicologia();
+    dias.postulantesAptos.mockResolvedValue([
+      {
+        entrevista: entrevistaApta({ id: 1, postulacionId: 1 }),
+        postulante: crearPostulante({
+          postulacionId: 1,
+          nombreCompleto: 'Ana Pérez',
+        }),
+      },
+      {
+        entrevista: entrevistaApta({ id: 2, postulacionId: 2 }),
+        postulante: crearPostulante({
+          postulacionId: 2,
+          nombreCompleto: 'Luis Rojas',
+        }),
+      },
+    ]);
+    dias.citasPorPostulacion.mockResolvedValue(
+      new Map([[1, { id: 9, numero: 1, fecha: '2026-12-07' }]]),
+    );
+    evaluaciones.find.mockResolvedValue([
+      crearEvaluacion({ postulacionId: 1, dictamen: OBSERVADO }),
+    ]);
+
+    const lista = await servicio.listarPostulantes('2/2026', 'perez');
+
+    expect(lista).toHaveLength(1);
+    expect(lista[0]).toMatchObject({
+      postulacionId: 1,
+      entrevistaId: 1,
+      diaPsicologia: { id: 9, numero: 1 },
+      evaluacion: { dictamen: OBSERVADO, informeNombre: 'informe.pdf' },
+    });
+  });
+
+  it('al leer un informe antiguo movido a privado actualiza la referencia', async () => {
+    const { servicio, evaluaciones, almacenamiento } = crearPsicologia();
+    evaluaciones.findOne.mockResolvedValue(
+      crearEvaluacion({
+        informePdfUrl: 'local:psicologia/10/Informe_Psicologico_1.pdf',
+        informeNombreOriginal: null,
+      }),
+    );
+    almacenamiento.leer.mockResolvedValue({
+      contenido: Buffer.from('%PDF-'),
+      referencia:
+        'privado-m03:psicologia-legado/psicologia/10/Informe_Psicologico_1.pdf',
+    });
+
+    const leido = await servicio.leerInforme(30);
+
+    expect(evaluaciones.update).toHaveBeenCalledWith(30, {
+      informePdfUrl:
+        'privado-m03:psicologia-legado/psicologia/10/Informe_Psicologico_1.pdf',
+    });
+    expect(leido).toMatchObject({
+      nombre: 'Informe_Psicologico_1.pdf',
+      mime: 'application/pdf',
+    });
   });
 });

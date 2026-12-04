@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseIntPipe,
   Patch,
@@ -19,11 +21,16 @@ import {
   CambiarEstadoCitaDto,
   CitasDelDiaQueryDto,
   DisponibilidadQueryDto,
+  FichasQueryDto,
   ReprogramarEntrevistaDto,
 } from './dtos/agenda.dto';
 import { GestionQueryDto } from './dtos/gestion.dto';
-import { RegistrarFichaEntrevistaDto } from './dtos/ficha-entrevista.dto';
+import {
+  FinalizarFichaEntrevistaDto,
+  RegistrarFichaEntrevistaDto,
+} from './dtos/ficha-entrevista.dto';
 import { EntrevistasService } from './entrevistas.service';
+import { ProyectoReceptorOpcion } from './lecturas/lecturas-m03.service';
 import {
   CitaVista,
   CitasDelDia,
@@ -46,13 +53,27 @@ export class EntrevistasController {
     @CurrentUser() usuario: UsuarioAutenticado,
     @Query() query: DisponibilidadQueryDto,
   ): Promise<DisponibilidadSemanal> {
-    return this.entrevistasService.disponibilidad(usuario, query.semana, query.semestre);
+    return this.entrevistasService.disponibilidad(
+      usuario,
+      query.semana,
+      query.semestre,
+    );
   }
 
   @Get('postulantes-asignables')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
-  postulantesAsignables(@Query() query: GestionQueryDto): Promise<PostulanteAsignable[]> {
+  postulantesAsignables(
+    @Query() query: GestionQueryDto,
+  ): Promise<PostulanteAsignable[]> {
     return this.entrevistasService.postulantesAsignables(query.semestre);
+  }
+
+  @Get('proyectos-receptores')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  proyectosReceptores(
+    @Query() query: GestionQueryDto,
+  ): Promise<ProyectoReceptorOpcion[]> {
+    return this.entrevistasService.proyectosReceptores(query.semestre);
   }
 
   @Post('agendar')
@@ -67,7 +88,9 @@ export class EntrevistasController {
 
   @Get('mi-entrevista')
   @Roles(Role.POSTULANTE)
-  miEntrevista(@CurrentUser() usuario: UsuarioAutenticado): Promise<MiEntrevista> {
+  miEntrevista(
+    @CurrentUser() usuario: UsuarioAutenticado,
+  ): Promise<MiEntrevista> {
     return this.entrevistasService.miEntrevista(usuario);
   }
 
@@ -75,9 +98,13 @@ export class EntrevistasController {
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   listarFichas(
     @CurrentUser() usuario: UsuarioAutenticado,
-    @Query() query: GestionQueryDto,
+    @Query() query: FichasQueryDto,
   ): Promise<CitaVista[]> {
-    return this.entrevistasService.listarFichas(usuario, query.semestre);
+    return this.entrevistasService.listarFichas(
+      usuario,
+      query.semestre,
+      query.buscar,
+    );
   }
 
   @Get()
@@ -86,7 +113,11 @@ export class EntrevistasController {
     @CurrentUser() usuario: UsuarioAutenticado,
     @Query() query: CitasDelDiaQueryDto,
   ): Promise<CitasDelDia> {
-    return this.entrevistasService.citasDelDia(usuario, query.fecha, query.semestre);
+    return this.entrevistasService.citasDelDia(
+      usuario,
+      query.fecha,
+      query.semestre,
+    );
   }
 
   @Get(':id')
@@ -118,6 +149,18 @@ export class EntrevistasController {
     return this.entrevistasService.reprogramar(usuario, id, dto);
   }
 
+  /** Botón "Entrevistar": asigna al usuario actual como entrevistador y abre la ficha. */
+  @Post(':id/entrevistar')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  entrevistar(
+    @CurrentUser() usuario: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<DetalleEntrevista> {
+    return this.entrevistasService.entrevistar(usuario, id);
+  }
+
+  /** "Guardar borrador" de la ficha P-08. */
   @Post(':id/ficha')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   registrarFicha(
@@ -126,5 +169,17 @@ export class EntrevistasController {
     @Body() dto: RegistrarFichaEntrevistaDto,
   ): Promise<DetalleEntrevista> {
     return this.entrevistasService.registrarFicha(usuario, id, dto);
+  }
+
+  /** "Finalizar Entrevista": bloquea la ficha. */
+  @Post(':id/finalizar')
+  @HttpCode(HttpStatus.OK)
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  finalizarFicha(
+    @CurrentUser() usuario: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: FinalizarFichaEntrevistaDto,
+  ): Promise<DetalleEntrevista> {
+    return this.entrevistasService.finalizarFicha(usuario, id, dto);
   }
 }

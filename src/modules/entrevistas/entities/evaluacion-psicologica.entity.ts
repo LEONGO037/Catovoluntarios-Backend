@@ -1,6 +1,15 @@
-import { Column, Entity, PrimaryGeneratedColumn, ValueTransformer } from 'typeorm';
-import { DictamenPsicologico, PoblacionSugerida } from '../enums/entrevistas.enums';
+import {
+  Column,
+  Entity,
+  PrimaryGeneratedColumn,
+  ValueTransformer,
+} from 'typeorm';
+import {
+  DictamenPsicologico,
+  PoblacionSugerida,
+} from '../enums/entrevistas.enums';
 
+/** Legado E-SRE: se conserva para no perder los datos ya registrados. */
 export interface SubdimensionesEsre {
   socializacion: number;
   eficacia: number;
@@ -11,15 +20,17 @@ export interface SubdimensionesEsre {
 /** PostgreSQL devuelve DECIMAL como string; lo exponemos como number. */
 const decimalANumero: ValueTransformer = {
   to: (valor?: number | null) => valor,
-  from: (valor?: string | null) => (valor === null || valor === undefined ? null : Number(valor)),
+  from: (valor?: string | null) =>
+    valor === null || valor === undefined ? null : Number(valor),
 };
 
 /**
- * Tabla `evaluaciones_psicologicas` de init.sql (P-09).
- * - psicologo_id: no existe rol psicólogo; guarda el id del usuario de
- *   Administración Pastoral que registra la evaluación ("Registrado por").
- * - observaciones_confidenciales: corresponde a observaciones_restringidas.
- * - poblaciones_sugeridas: arreglo de poblacion_sugerida_enum (migración M03).
+ * Tabla `evaluaciones_psicologicas` (P-09): informe psicológico (Word o PDF) y dictamen.
+ * - psicologo_id: id del usuario (Administración Pastoral o Catolíder) que registra el dictamen.
+ * - dictamen: APROBADO | OBSERVADO | NO_HABILITADO (en la interfaz: Rechazado).
+ * - informe_pdf_url: referencia privada al archivo (el nombre de la columna se conserva).
+ * - puntaje_global_esre, subdimensiones_esre y poblaciones_sugeridas: legado E-SRE.
+ *   Ubicación todavía lee poblaciones_sugeridas, por eso la columna se mantiene.
  */
 @Entity({ name: 'evaluaciones_psicologicas', synchronize: false })
 export class EvaluacionPsicologicaEntity {
@@ -58,12 +69,48 @@ export class EvaluacionPsicologicaEntity {
     enumName: 'poblacion_sugerida_enum',
     array: true,
     name: 'poblaciones_sugeridas',
+    default: () => "'{}'",
   })
   poblacionesSugeridas: PoblacionSugerida[];
 
-  @Column({ type: 'text', name: 'observaciones_confidenciales', nullable: true })
+  @Column({
+    type: 'text',
+    name: 'observaciones_confidenciales',
+    nullable: true,
+  })
   observacionesConfidenciales: string | null;
 
   @Column({ type: 'varchar', length: 1000, name: 'informe_pdf_url' })
   informePdfUrl: string;
+
+  // ---- Migración 1795392000014 ----
+  @Column({
+    type: 'varchar',
+    length: 255,
+    name: 'informe_nombre_original',
+    nullable: true,
+  })
+  informeNombreOriginal: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 100,
+    name: 'informe_mime',
+    nullable: true,
+  })
+  informeMime: string | null;
+
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'dictaminado_en',
+    nullable: true,
+  })
+  dictaminadoEn: Date | null;
+
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'alta_notificada_en',
+    nullable: true,
+  })
+  altaNotificadaEn: Date | null;
 }

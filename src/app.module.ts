@@ -18,7 +18,6 @@ import { ProyectosModule } from './modules/proyectos/proyectos.module';
 import { UbicacionModule } from './modules/ubicacion/ubicacion.module';
 import { EntrevistasModule } from './modules/entrevistas/entrevistas.module';
 import { AsistenciaModule } from './modules/asistencia/asistencia.module';
-import { SimuladosM03Module } from './simulados-m03/simulados-m03.module';
 import { GestionesModule } from './modules/gestiones/gestiones.module';
 import { AuthenticationGuard } from './common/guards/authentication.guard';
 
@@ -53,7 +52,6 @@ import { AuthenticationGuard } from './common/guards/authentication.guard';
     UbicacionModule,
     EntrevistasModule,
     AsistenciaModule,
-    SimuladosM03Module,
     GestionesModule,
   ],
   controllers: [AppController],
