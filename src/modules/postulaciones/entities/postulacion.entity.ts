@@ -88,8 +88,11 @@ export class PostulacionEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 150, name: 'correo_electronico', nullable: true })
   correoElectronico?: string;
 
-  @Column({ type: 'varchar', length: 150, default: 'N/A' })
+  @Column({ type: 'varchar', length: 150, default: 'N/A', nullable: true })
   carrera: string;
+
+  @Column({ type: 'varchar', length: 150, nullable: true, name: 'unidad_trabajo' })
+  unidadTrabajo?: string;
 
   @Column({ type: 'varchar', length: 200, name: 'zona_residencia', default: 'Central' })
   zonaResidencia: string;
