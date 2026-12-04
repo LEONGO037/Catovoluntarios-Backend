@@ -74,10 +74,10 @@ export class PostulacionesController {
 
   /**
    * Cambio de estado de la postulación
-   * Exclusivo de ADMIN_PASTORAL (Catolíderes no tienen permiso de mutación)
+   * Permitido para ADMIN_PASTORAL y CATOLIDER
    */
   @Patch(':id/estado')
-  @Roles(RolUsuario.ADMIN_PASTORAL)
+  @Roles(RolUsuario.ADMIN_PASTORAL, RolUsuario.CATOLIDER)
   async updateEstado(
     @Param('id', ParseIntPipe) id: number,
     @Body() updateDto: UpdateEstadoPostulacionDto,
