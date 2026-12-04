@@ -5,11 +5,13 @@ import { HistorialReasignacionEntity } from './entities/historial-reasignacion.e
 import { NotificacionMovimientoEntity } from './entities/notificacion-movimiento.entity';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
 import { NotificacionEntity } from '../notificaciones/notificacion.entity';
+import { GestionesModule } from '../gestiones/gestiones.module';
 import { UbicacionService } from './ubicacion.service';
 import { UbicacionController } from './ubicacion.controller';
 
 @Module({
   imports: [
+    GestionesModule,
     TypeOrmModule.forFeature([
       AsignacionUbicacionEntity,
       HistorialReasignacionEntity,

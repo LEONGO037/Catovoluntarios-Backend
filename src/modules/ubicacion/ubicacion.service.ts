@@ -3,7 +3,12 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  Optional,
 } from '@nestjs/common';
+import { GestionesService } from '../gestiones/gestiones.service';
+import { Role } from '../../common/enums/role.enum';
+import type { RequestUser } from '../../common/decorators/get-user.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
 import {
@@ -230,6 +235,8 @@ export class UbicacionService {
     @InjectRepository(ProyectoReceptorEntity)
     private readonly proyectoRepository: Repository<ProyectoReceptorEntity>,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly gestionesService?: GestionesService,
   ) {}
 
   private toUtcDayMs(date: Date): number {
@@ -700,7 +707,18 @@ export class UbicacionService {
 
   async asignarUbicacion(
     dto: AsignarUbicacionDto,
+    user?: RequestUser,
   ): Promise<AsignacionUbicacionEntity> {
+    if (user?.rol === Role.CATOLIDER && this.gestionesService) {
+      const finalizada = await this.gestionesService.estaUbicacionFinalizada(
+        dto.semestre,
+      );
+      if (finalizada) {
+        throw new ForbiddenException(
+          'La etapa de ubicación fue finalizada por Administración Pastoral. Solo Admin puede realizar asignaciones.',
+        );
+      }
+    }
     return await this.dataSource.transaction(async (manager) => {
       const proyecto = await manager.findOne(ProyectoReceptorEntity, {
         where: { id: dto.id_proyecto },

@@ -64,12 +64,15 @@ export class UbicacionController {
 
   @Post('asignar')
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
-  asignarUbicacion(@Body() dto: AsignarUbicacionDto) {
-    return this.ubicacionService.asignarUbicacion(dto);
+  asignarUbicacion(
+    @Body() dto: AsignarUbicacionDto,
+    @GetUser() user: RequestUser,
+  ) {
+    return this.ubicacionService.asignarUbicacion(dto, user);
   }
 
   @Delete('asignaciones/:id')
-  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  @Roles(Role.ADMIN_PASTORAL)
   bajaUbicacion(@Param('id', ParseIntPipe) id: number) {
     return this.ubicacionService.bajaUbicacion(id);
   }
