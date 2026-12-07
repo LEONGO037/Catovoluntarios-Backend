@@ -6,14 +6,19 @@ import {
   IsOptional,
   Min,
   Max,
+  Matches,
+  MaxLength,
+  IsUrl,
 } from 'class-validator';
+import { FORMATO_GESTION } from './filtro-gestion.dto';
 
 export class CreateFeedbackProyectoDto {
   @IsInt()
+  @Min(1)
   proyectoId: number;
 
   @IsString()
-  @IsNotEmpty({ message: 'El semestre evaluado es obligatorio' })
+  @Matches(FORMATO_GESTION)
   semestre: string;
 
   @IsInt()
@@ -52,13 +57,16 @@ export class CreateFeedbackProyectoDto {
 
   @IsString()
   @IsNotEmpty({ message: 'El nombre del responsable de llenado es obligatorio' })
+  @MaxLength(150)
   nombreResponsableLlenado: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   cargoResponsable?: string;
 
   @IsOptional()
-  @IsString()
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @MaxLength(1000)
   documentoRespaldoUrl?: string;
 }

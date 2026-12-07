@@ -1,3 +1,5 @@
+import { CreatePlanillaSemaforoDto } from './dtos/create-planilla-semaforo.dto';
+import { GestionesService } from '../gestiones/gestiones.service';
 import {
   Injectable,
   BadRequestException,
@@ -5,7 +7,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, FindOptionsWhere, Repository } from 'typeorm';
+import { FORMATO_GESTION } from './dtos/filtro-gestion.dto';
+
+const PUNTOS_SEMAFORO = new Map([['morado', 10], ['verde', 7], ['amarillo', 4], ['rojo', 1]]);
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 import { ReporteSemaforoEntity } from './entities/reporte-semaforo.entity';
 import { PremioHistoricoEntity } from './entities/premio-historico.entity';
 import { EvaluacionProyectoEntity } from './entities/evaluacion-proyecto.entity';
@@ -58,7 +65,9 @@ export interface VoluntarioRankingItem {
   score: number;
   merito: string;
   aprobadoRetiro: boolean;
-  premios?: string[];
+  historial: { mes: string; anio: number; color: string; justificacion: string }[];
+  premios: string[];
+  proyectoId: number;
 }
 
 @Injectable()
@@ -87,6 +96,7 @@ export class SemaforosService {
 
     private readonly storageService: StorageService,
     private readonly notificacionesService: NotificacionesService,
+    private readonly gestiones: GestionesService,
   ) {}
 
   // =========================================================================
@@ -96,6 +106,7 @@ export class SemaforosService {
   async guardarReporteSemaforo(
     dto: CreateReporteSemaforoDto,
     catoliderId?: number,
+    manager?: EntityManager,
   ): Promise<ReporteSemaforoEntity> {
     if (!dto.observacionesDesempeno || dto.observacionesDesempeno.trim().length === 0) {
       throw new BadRequestException(
@@ -103,7 +114,9 @@ export class SemaforosService {
       );
     }
 
-    const asignacion = await this.asignacionRepo.findOne({
+    const asignacionRepo = manager?.getRepository(AsignacionUbicacionEntity) ?? this.asignacionRepo;
+    const semaforoRepo = manager?.getRepository(ReporteSemaforoEntity) ?? this.semaforoRepo;
+    const asignacion = await asignacionRepo.findOne({
       where: { id: dto.idAsignacion },
       relations: { usuario: true, proyecto: true },
     });
@@ -121,7 +134,7 @@ export class SemaforosService {
 
     const anio = dto.anio || 2026;
 
-    let reporte = await this.semaforoRepo.findOne({
+    let reporte = await semaforoRepo.findOne({
       where: {
         idAsignacion: dto.idAsignacion,
         mes: dto.mes,
@@ -129,6 +142,8 @@ export class SemaforosService {
       },
     });
 
+    const alertaYaEnviada = reporte?.notificarAbandono &&
+      reporte.observacionesDesempeno === dto.observacionesDesempeno.trim();
     if (reporte) {
       reporte.colorSemaforo = colorNormalizado;
       reporte.observacionesDesempeno = dto.observacionesDesempeno.trim();
@@ -138,7 +153,7 @@ export class SemaforosService {
         reporte.catoliderEvaluadorId = catoliderId;
       }
     } else {
-      reporte = this.semaforoRepo.create({
+      reporte = semaforoRepo.create({
         idAsignacion: dto.idAsignacion,
         mes: dto.mes,
         anio,
@@ -150,10 +165,10 @@ export class SemaforosService {
       });
     }
 
-    const guardado = await this.semaforoRepo.save(reporte);
+    const guardado = await semaforoRepo.save(reporte);
 
     // Disparar notificación a Admin Pastoral si es rojo o alerta de abandono
-    if (guardado.colorSemaforo.toLowerCase() === 'rojo' || guardado.notificarAbandono) {
+    if (!alertaYaEnviada && (guardado.colorSemaforo.toLowerCase() === 'rojo' || guardado.notificarAbandono)) {
       const volNombre = asignacion.usuario
         ? `${asignacion.usuario.nombres} ${asignacion.usuario.primerApellido}`
         : 'Voluntario';
@@ -166,8 +181,9 @@ export class SemaforosService {
           anio: guardado.anio,
           observaciones: guardado.observacionesDesempeno,
           semestre: asignacion.semestre || '2/2026',
-        });
+        }, manager);
       } catch (err) {
+        if (manager) throw err;
         console.error('Error al emitir notificación de semáforo rojo:', err);
       }
     }
@@ -175,10 +191,38 @@ export class SemaforosService {
     return guardado;
   }
 
+  async guardarPlanillaSemaforo(dto: CreatePlanillaSemaforoDto, evaluadorId: number) {
+    const [periodo, anio] = dto.semestre.split('/').map(Number);
+    const mes = dto.reportes[0].mes.toLowerCase();
+    const indiceMes = MESES.indexOf(mes);
+    const ids = new Set(dto.reportes.map(({ idAsignacion }) => idAsignacion));
+    if (indiceMes < 0 || (indiceMes < 6 ? 1 : 2) !== periodo || ids.size !== dto.reportes.length ||
+        dto.reportes.some((r) => r.mes.toLowerCase() !== mes || r.anio !== anio || !r.observacionesDesempeno.trim())) {
+      throw new BadRequestException('Completa una evaluación justificada por voluntario para el mes y la gestión seleccionados.');
+    }
+    return this.semaforoRepo.manager.transaction(async (manager) => {
+      const proyecto = await manager.findOne(ProyectoReceptorEntity, {
+        where: { id: dto.proyectoId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!proyecto) throw new NotFoundException('Proyecto receptor no encontrado.');
+      const asignaciones = await manager.findBy(AsignacionUbicacionEntity, {
+        idProyecto: dto.proyectoId, semestre: dto.semestre, activo: true,
+      });
+      if (asignaciones.length !== ids.size || asignaciones.some(({ id }) => !ids.has(id))) {
+        throw new BadRequestException('Los voluntarios del proyecto cambiaron. Actualiza la planilla e inténtalo de nuevo.');
+      }
+      for (const reporte of dto.reportes) {
+        await this.guardarReporteSemaforo(reporte, evaluadorId, manager);
+      }
+      return { guardados: ids.size };
+    });
+  }
+
   async obtenerReportesPorProyecto(
     proyectoId: number,
     mes?: string,
     anio: number = 2026,
+    semestre?: string,
   ) {
     const proyecto = await this.proyectoRepo.findOne({
       where: { id: proyectoId },
@@ -189,7 +233,7 @@ export class SemaforosService {
     }
 
     const asignaciones = await this.asignacionRepo.find({
-      where: { idProyecto: proyectoId, activo: true },
+      where: { idProyecto: proyectoId, activo: true, ...(semestre ? { semestre } : {}) },
       relations: { usuario: true, semaforos: true },
     });
 
@@ -451,83 +495,101 @@ export class SemaforosService {
     });
   }
 
-  async obtenerRankingDestacados(
-    semestre: string = '2/2026',
-  ): Promise<{
-    formula: string;
-    podio: VoluntarioRankingItem[];
-    rankingCompleto: VoluntarioRankingItem[];
-  }> {
-    const [usuarios, todosPremios] = await Promise.all([
-      this.userRepo.find({
-        relations: {
-          asignaciones: {
-            proyecto: true,
-            semaforos: true,
-          },
-        },
-      }),
-      this.premioRepo.find({ where: { semestre } }),
-    ]);
+  async obtenerRankingDestacados(semestre = '2/2026', soloGanadores = false) {
+    const [periodo, gestion] = semestre.split('/').map(Number);
+    const asignaciones = await this.asignacionRepo.find({
+      where: { semestre },
+      relations: { usuario: true, proyecto: true, semaforos: true, asistencias: true },
+      order: { id: 'DESC' },
+    });
+    const premios = await this.premioRepo.find({ where: { semestre }, order: { id: 'ASC' } });
+    const porUsuario = new Map<number, AsignacionUbicacionEntity[]>();
+    for (const asignacion of asignaciones) {
+      const previas = porUsuario.get(asignacion.idUsuario) ?? [];
+      previas.push(asignacion);
+      porUsuario.set(asignacion.idUsuario, previas);
+    }
 
-    // Algoritmo Oficial RF-22:
-    // Score = (Horas_Semestre * 0.4) + (Semaforos_Morados * 15) + (Eval_Institucion * 5) + (Bonus_SuperPro: 10)
-    const items: VoluntarioRankingItem[] = usuarios.map((user) => {
-      const asig = user.asignaciones?.[0];
-      const morados =
-        asig?.semaforos?.filter((s) => s.colorSemaforo.toLowerCase() === 'morado').length || 0;
+    const candidatos: VoluntarioRankingItem[] = [];
+    for (const asignacionesUsuario of porUsuario.values()) {
+      const [reciente] = asignacionesUsuario;
+      const usuario = reciente.usuario;
+      if (!usuario) continue;
+      const informes = asignacionesUsuario.flatMap((a) => a.semaforos ?? [])
+        .filter((r) => {
+          const mes = MESES.indexOf(r.mes.toLowerCase());
+          return r.anio === gestion && mes >= 0 && (mes < 6 ? 1 : 2) === periodo &&
+            PUNTOS_SEMAFORO.has(r.colorSemaforo.toLowerCase());
+        })
+        .sort((a, b) => MESES.indexOf(a.mes.toLowerCase()) - MESES.indexOf(b.mes.toLowerCase()));
+      const morados = informes.filter((r) => r.colorSemaforo.toLowerCase() === 'morado');
+      const premiosUsuario = premios.filter((premio) => premio.idUsuario === usuario.id);
+      if (!morados.length && !premiosUsuario.length) continue;
 
-      const horas = asig?.asistencias
-        ? asig.asistencias.reduce((sum, ast) => sum + (Number(ast.horasCalculadas) || 0), 0)
-        : 0;
-      const evalInst = asig ? 5 : 0;
-      const nivel: 'JUNIOR' | 'PRO' | 'SUPER_PRO' = horas >= 60 ? 'SUPER_PRO' : (horas >= 40 ? 'PRO' : 'JUNIOR');
-      const bonusSuperPro = nivel === 'SUPER_PRO' ? 10 : 0;
-
-      const score = parseFloat(
-        (horas * 0.4 + morados * 15 + evalInst * 5 + bonusSuperPro).toFixed(1),
-      );
-
-      const nombreCompleto = `${user.nombres} ${user.primerApellido} ${user.segundoApellido || ''}`.trim();
-      const premios = todosPremios.filter((p) => p.idUsuario === user.id).map((p) => p.nombrePremio);
-
-      return {
+      // Durante un traslado pueden existir dos fichas del mismo mes. Cada mes pesa lo mismo.
+      const porMes = new Map<string, number[]>();
+      for (const reporte of informes) {
+        const mes = reporte.mes.toLowerCase();
+        const puntos = porMes.get(mes) ?? [];
+        puntos.push(PUNTOS_SEMAFORO.get(reporte.colorSemaforo.toLowerCase())!);
+        porMes.set(mes, puntos);
+      }
+      const promedio = (puntos: number[]) => puntos.reduce((sum, valor) => sum + valor, 0) / puntos.length;
+      const score = porMes.size ? promedio([...porMes.values()].map(promedio)) : 0;
+      const horas = asignacionesUsuario.flatMap((a) => this.asistenciasValidadas(a))
+        .reduce((sum, asistencia) => sum + Number(asistencia.horasCalculadas), 0);
+      candidatos.push({
         posicion: 0,
-        idUsuario: user.id,
-        nombreCompleto,
-        ci: user.ci,
-        carrera: user.carrera || 'Carrera no registrada',
-        proyecto: asig?.proyecto?.nombreProyecto || 'Sin asignar',
+        idUsuario: usuario.id,
+        nombreCompleto: [usuario.nombres, usuario.primerApellido, usuario.segundoApellido].filter(Boolean).join(' '),
+        ci: soloGanadores ? '' : usuario.ci,
+        carrera: usuario.carrera || 'Carrera no registrada',
+        proyecto: reciente.proyecto.nombreProyecto,
+        proyectoId: reciente.idProyecto,
         horasSemestre: horas,
-        semaforosMorados: morados,
-        evaluacionInstitucion: evalInst,
-        nivel,
+        semaforosMorados: morados.length,
+        evaluacionInstitucion: 0,
+        nivel: horas >= 60 ? 'SUPER_PRO' : horas >= 40 ? 'PRO' : 'JUNIOR',
         score,
-        merito:
-          score >= 80
-            ? 'Destacada participación, calidez y compromiso pastoral en su proyecto receptor.'
-            : 'Participación en actividades y jornadas de servicio solidario.',
-        aprobadoRetiro: score >= 85,
-        premios,
-      };
-    });
+        merito: soloGanadores ? '' : morados.at(-1)?.observacionesDesempeno ?? '',
+        aprobadoRetiro: premiosUsuario.length > 0,
+        premios: premiosUsuario.map((premio) => premio.nombrePremio),
+        historial: soloGanadores ? [] : informes.map((r) => ({
+          mes: r.mes,
+          anio: r.anio,
+          color: r.colorSemaforo,
+          justificacion: r.observacionesDesempeno ?? '',
+        })),
+      });
+    }
 
-    // Ordenar descendente por score
-    items.sort((a, b) => b.score - a.score);
-
-    // Asignar puestos
-    items.forEach((item, idx) => {
-      item.posicion = idx + 1;
-    });
-
-    const podio = items.slice(0, 3);
+    candidatos.sort((a, b) => b.score - a.score || b.semaforosMorados - a.semaforosMorados ||
+      a.nombreCompleto.localeCompare(b.nombreCompleto, 'es') || a.idUsuario - b.idUsuario);
+    const podio = candidatos.filter((item) => item.premios.length)
+      .map((item, index) => ({ ...item, posicion: index + 1 }));
+    const rankingCompleto = candidatos.filter((item) => item.semaforosMorados > 0)
+      .map((item, index) => ({ ...item, posicion: index + 1 }));
 
     return {
-      formula:
-        'Score = (Horas_Semestre × 0.4) + (Semáforos_Morados × 15) + (Eval_Institución × 5) + (Bonus_SuperPro: 10)',
+      formula: 'Promedio mensual del semáforo: Morado 10, Verde 7, Amarillo 4 y Rojo 1.',
       podio,
-      rankingCompleto: items,
+      rankingCompleto: soloGanadores ? [] : rankingCompleto,
     };
+  }
+
+  async confirmarPremioPodio(dto: CreatePremioHistoricoDto) {
+    if (!FORMATO_GESTION.test(dto.semestre)) throw new BadRequestException('Gestión inválida.');
+    const { rankingCompleto } = await this.obtenerRankingDestacados(dto.semestre);
+    const candidato = rankingCompleto.find(({ idUsuario }) => idUsuario === dto.idUsuario);
+    if (!candidato) throw new BadRequestException('El voluntario necesita un semáforo morado en esta gestión.');
+    return this.crearPremio({ ...dto, proyectoId: candidato.proyectoId });
+  }
+
+  private asistenciasValidadas(asignacion: AsignacionUbicacionEntity) {
+    return (asignacion.asistencias ?? []).filter(({ estadoAprobacion }) =>
+      estadoAprobacion === EstadoAsistencia.APROBADO_CATOLIDER ||
+      estadoAprobacion === EstadoAsistencia.CONCILIADO_PASTORAL ||
+      String(estadoAprobacion) === 'APROBADO_SUPERVISOR');
   }
 
   // =========================================================================
@@ -536,171 +598,163 @@ export class SemaforosService {
 
   async registrarFeedbackProyecto(
     dto: CreateFeedbackProyectoDto,
+    supervisorId: number,
   ): Promise<EvaluacionProyectoEntity> {
-    const proyecto = await this.proyectoRepo.findOne({
-      where: { id: dto.proyectoId },
-    });
-
-    if (!proyecto) {
-      throw new NotFoundException(`Proyecto receptor con ID ${dto.proyectoId} no encontrado`);
+    if (!dto.bloque4ObservacionesSugerenciasLibres.trim() || !dto.nombreResponsableLlenado.trim()) {
+      throw new BadRequestException('Las observaciones y el nombre del responsable son obligatorios.');
+    }
+    if (dto.voluntariosCulminados > dto.voluntariosRecibidos) {
+      throw new BadRequestException('La cantidad de voluntarios que culminaron supera la cantidad recibida.');
     }
 
-    if (
-      !dto.bloque4ObservacionesSugerenciasLibres ||
-      dto.bloque4ObservacionesSugerenciasLibres.trim().length === 0
-    ) {
-      throw new BadRequestException(
-        'El Bloque 4 de observaciones y sugerencias libres de la institución es obligatorio',
-      );
-    }
-
-    let feedback = await this.evaluacionRepo.findOne({
-      where: { proyectoId: dto.proyectoId, semestre: dto.semestre },
-    });
-
-    if (feedback) {
-      feedback.voluntariosRecibidos = dto.voluntariosRecibidos;
-      feedback.voluntariosCulminados = dto.voluntariosCulminados;
-      feedback.calificacionGrupo = dto.calificacionGrupo || 5;
-      feedback.calificacionCatolider = dto.calificacionCatolider || 5;
-      feedback.solicitaContinuidadConvenio = dto.solicitaContinuidadConvenio;
-      feedback.cuposSolicitadosProximoSemestre = dto.cuposSolicitadosProximoSemestre;
-      feedback.bloque4ObservacionesSugerenciasLibres =
-        dto.bloque4ObservacionesSugerenciasLibres.trim();
-      feedback.nombreResponsableLlenado = dto.nombreResponsableLlenado.trim();
-      feedback.cargoResponsable = dto.cargoResponsable?.trim();
-      feedback.documentoRespaldoUrl = dto.documentoRespaldoUrl;
-    } else {
-      feedback = this.evaluacionRepo.create({
-        proyectoId: dto.proyectoId,
-        semestre: dto.semestre,
-        voluntariosRecibidos: dto.voluntariosRecibidos,
-        voluntariosCulminados: dto.voluntariosCulminados,
-        calificacionGrupo: dto.calificacionGrupo || 5,
-        calificacionCatolider: dto.calificacionCatolider || 5,
-        solicitaContinuidadConvenio: dto.solicitaContinuidadConvenio,
-        cuposSolicitadosProximoSemestre: dto.cuposSolicitadosProximoSemestre,
-        bloque4ObservacionesSugerenciasLibres:
-          dto.bloque4ObservacionesSugerenciasLibres.trim(),
-        nombreResponsableLlenado: dto.nombreResponsableLlenado.trim(),
-        cargoResponsable: dto.cargoResponsable?.trim(),
-        documentoRespaldoUrl: dto.documentoRespaldoUrl,
+    return this.evaluacionRepo.manager.transaction(async (manager) => {
+      const proyecto = await manager.findOne(ProyectoReceptorEntity, {
+        where: { id: dto.proyectoId, semestre: dto.semestre },
+        lock: { mode: 'pessimistic_write' },
       });
-    }
-
-    return await this.evaluacionRepo.save(feedback);
+      if (!proyecto || !(await this.proyectosDelSupervisor(supervisorId, [proyecto], manager)).length) {
+        throw new ForbiddenException('Solo puedes enviar informes de los proyectos que supervisas.');
+      }
+      const existente = await this.buscarEvaluacion(proyecto.id, dto.semestre, manager);
+      const evaluacion = manager.create(EvaluacionProyectoEntity, {
+        ...existente,
+        ...dto,
+        calificacionGrupo: dto.calificacionGrupo ?? null,
+        calificacionCatolider: dto.calificacionCatolider ?? null,
+        bloque4ObservacionesSugerenciasLibres: dto.bloque4ObservacionesSugerenciasLibres.trim(),
+        nombreResponsableLlenado: dto.nombreResponsableLlenado.trim(),
+        cargoResponsable: dto.cargoResponsable?.trim() || null,
+        documentoRespaldoUrl: dto.documentoRespaldoUrl || null,
+      });
+      const guardado = await manager.save(evaluacion);
+      if (!existente) {
+        await this.notificacionesService.informeProyectoEnviado({
+          proyectoNombre: proyecto.nombreProyecto,
+          supervisorNombre: guardado.nombreResponsableLlenado,
+          continuaConvenio: guardado.solicitaContinuidadConvenio,
+          semestre: dto.semestre,
+        }, manager);
+      }
+      return guardado;
+    });
   }
 
-  async obtenerFeedbackProyecto(proyectoId: number, semestre: string = '2/2026') {
-    const feedback = await this.evaluacionRepo.findOne({
+  async obtenerInformeReceptor(supervisorId: number, semestre?: string) {
+    return this.informesPorProyecto(semestre, supervisorId);
+  }
+
+  async listarFeedbackProyectos(semestre?: string) {
+    return this.informesPorProyecto(semestre);
+  }
+
+  private async informesPorProyecto(semestre?: string, supervisorId?: number) {
+    const gestion = semestre ?? await this.gestionActual();
+    const [proyectos, evaluaciones, asignaciones] = await Promise.all([
+      this.proyectoRepo.find({
+        where: { semestre: gestion },
+        order: { nombre_proyecto: 'ASC' },
+      }),
+      this.evaluacionRepo.find({ where: { semestre: gestion }, order: { id: 'DESC' } }),
+      this.asignacionRepo.find({
+        where: { semestre: gestion },
+        select: { idProyecto: true },
+      }),
+    ]);
+    const proyectosEnGestion = new Set(asignaciones.map(({ idProyecto }) => idProyecto));
+    const informes = new Map<number, EvaluacionProyectoEntity>();
+    for (const evaluacion of evaluaciones) {
+      if (!informes.has(evaluacion.proyectoId)) informes.set(evaluacion.proyectoId, evaluacion);
+    }
+    const autorizados = supervisorId === undefined ? proyectos : await this.proyectosDelSupervisor(supervisorId, proyectos);
+    return autorizados
+      .filter((proyecto) => proyecto.activo || proyectosEnGestion.has(proyecto.id) || informes.has(proyecto.id))
+      .map((proyecto) => ({
+        proyectoId: proyecto.id,
+        nombreProyecto: proyecto.nombreProyecto,
+        supervisorNombre: proyecto.supervisorNombre,
+        semestre: gestion,
+        estado: informes.has(proyecto.id) ? 'ENVIADO' : 'PENDIENTE',
+        informe: informes.get(proyecto.id) ?? null,
+      }));
+  }
+
+  private async proyectosDelSupervisor(
+    usuarioId: number, proyectos: ProyectoReceptorEntity[], manager = this.proyectoRepo.manager,
+  ) {
+    const usuario = await manager.findOneBy(UserEntity, { id: usuarioId });
+    if (!usuario) return [];
+    return proyectos.filter((proyecto) => proyecto.usuarioSupervisorId === usuario.id ||
+      (proyecto.usuarioSupervisorId == null && proyecto.id === usuario.proyectoReceptorAsignadoId));
+  }
+
+  private buscarEvaluacion(proyectoId: number, semestre: string, manager = this.evaluacionRepo.manager) {
+    return manager.findOne(EvaluacionProyectoEntity, {
       where: { proyectoId, semestre },
-      relations: { proyecto: true },
+      order: { id: 'DESC' },
     });
-
-    if (!feedback) {
-      // Devolver borrador modelo con datos del centro
-      const proyecto = await this.proyectoRepo.findOne({ where: { id: proyectoId } });
-      return {
-        proyectoId,
-        nombreProyecto: proyecto?.nombreProyecto || 'Proyecto Receptor',
-        semestre,
-        voluntariosRecibidos: 0,
-        voluntariosCulminados: 0,
-        bajasAbandonos: 0,
-        calificacionGrupo: 0,
-        calificacionCatolider: 0,
-        solicitaContinuidadConvenio: true,
-        cuposSolicitadosProximoSemestre: 0,
-        bloque4ObservacionesSugerenciasLibres: '',
-        nombreResponsableLlenado: proyecto?.supervisorNombre || '',
-        cargoResponsable: 'Supervisión de Voluntariado',
-        fechaEvaluacion: new Date(),
-        esBorrador: true,
-      };
-    }
-
-    return feedback;
   }
 
-  async generarPlantillaCertificado(usuarioId: number, semestre: string = '2/2026') {
-    const usuario = await this.userRepo.findOne({
-      where: { id: usuarioId },
-      relations: {
-        asignaciones: {
-          proyecto: true,
-        },
-      },
+  async obtenerFeedbackProyecto(proyectoId: number, semestre = '2/2026') {
+    return this.buscarEvaluacion(proyectoId, semestre);
+  }
+
+  private async gestionActual() {
+    return (await this.gestiones.obtenerOpciones()).activa;
+  }
+
+  async generarPlantillaCertificado(usuarioId: number, semestre?: string, proyectoId?: number) {
+    const gestion = semestre ?? await this.gestionActual();
+    if (!FORMATO_GESTION.test(gestion)) throw new BadRequestException('Gestión inválida.');
+    const asig = await this.asignacionRepo.findOne({
+      where: { idUsuario: usuarioId, semestre: gestion, ...(proyectoId ? { idProyecto: proyectoId } : {}) },
+      relations: { usuario: true, proyecto: true, asistencias: true },
+      order: { activo: 'DESC', id: 'DESC' },
     });
+    if (!asig?.usuario) throw new NotFoundException('No hay una asignación para esta persona en la gestión seleccionada.');
 
-    if (!usuario) {
-      throw new NotFoundException(`Usuario con ID ${usuarioId} no encontrado`);
-    }
+    const { usuario, proyecto } = asig;
+    const proyectoNombre = proyecto.nombreProyecto;
+    const nombreCompleto = [usuario.nombres, usuario.primerApellido, usuario.segundoApellido].filter(Boolean).join(' ');
+    const { ci } = usuario;
+    const carrera = usuario.carrera ?? '';
+    const asistencias = this.asistenciasValidadas(asig);
+    const horas = Number(asistencias.reduce((sum, ast) => sum + Number(ast.horasCalculadas), 0).toFixed(2));
+    const actividadesRealizadas = [...new Set(asistencias.map(({ tareasRealizadas }) => tareasRealizadas?.trim()).filter(Boolean))].join('; ');
+    const fechaEmision = new Intl.DateTimeFormat('es-BO', {
+      timeZone: 'America/La_Paz', month: 'long', year: 'numeric',
+    }).format(new Date());
 
-    const asig = usuario.asignaciones?.[0];
-    const proyectoNombre = asig?.proyecto?.nombreProyecto || 'Sin asignar';
-    const nombreCompleto = `${usuario.nombres} ${usuario.primerApellido} ${usuario.segundoApellido || ''}`.trim();
-    const ci = usuario.ci;
-    const carrera = usuario.carrera || 'Carrera Universitaria';
-    const horas = asig?.asistencias
-      ? asig.asistencias.reduce((sum, ast) => sum + (Number(ast.horasCalculadas) || 0), 0)
-      : 0; // Horas auditadas del semestre
-    const fechaEmision = 'Noviembre de 2026';
+    const textoPreformateadoCopiar = [
+      'CERTIFICADO DE CULMINACIÓN DE VOLUNTARIADO',
+      'PASTORAL UNIVERSITARIA — UNIVERSIDAD CATÓLICA BOLIVIANA «SAN PABLO»',
+      '',
+      'Se certifica que ' + nombreCompleto + ' (CI: ' + ci + ') participó en el Programa de Voluntariado',
+      'Catovoluntarios durante la gestión ' + gestion + ' en el proyecto receptor «' + proyectoNombre + '».',
+      'Total de horas de voluntariado validadas: ' + horas + '.',
+      actividadesRealizadas ? 'Actividades realizadas: ' + actividadesRealizadas : '',
+      '',
+      'La Paz, ' + fechaEmision + '.',
+      '',
+      'Director de Pastoral de Sede La Paz UCB',
+    ].join('\n');
 
-    const textoPreformateadoCopiar = `CERTIFICADO DE CULMINACIÓN DE VOLUNTARIADO SOCIAL
-PASTORAL UNIVERSITARIA — UNIVERSIDAD CATÓLICA BOLIVIANA "SAN PABLO" REGIONAL LA PAZ
-
-Se certifica que:
-Estudiante: ${nombreCompleto}
-Carnet de Identidad: ${ci}
-Carrera: ${carrera}
-
-Ha culminado satisfactoriamente el programa de servicio social universitario "Catovoluntarios" durante el Semestre ${semestre}, habiendo prestado servicio solidario en el Proyecto Receptor:
-"${proyectoNombre}"
-Cumpliendo un total auditado de ${horas} HORAS CRONOLÓGICAS DE VOLUNTARIADO SOCIAL en campo, demostrando compromiso, madurez humana y vocación solidaria.
-
-La Paz, ${fechaEmision}.`;
-
-    const premios = await this.premioRepo.find({
-      where: { idUsuario: usuario.id, semestre },
-      order: { id: 'DESC' },
-    });
-    const distincionPremio =
-      premios.length > 0
-        ? `${premios[0].nombrePremio}${premios[0].categoria ? ` (${premios[0].categoria})` : ''}`
-        : 'Voluntariado Social Concluido';
-
-    const certsFundacion = await this.certificadoFundacionRepo.find({
-      where: { idUsuario: usuario.id, semestre },
-      relations: { proyecto: true },
-      order: { id: 'DESC' },
-    });
-
+    const [premios, certsFundacion] = await Promise.all([
+      this.premioRepo.find({ where: { idUsuario: usuario.id, semestre: gestion }, order: { id: 'DESC' } }),
+      this.certificadoFundacionRepo.find({ where: { idUsuario: usuario.id, semestre: gestion }, order: { id: 'DESC' } }),
+    ]);
     return {
-      usuarioId: usuario.id,
-      nombreCompleto,
-      ci,
-      carrera,
-      proyectoReceptor: proyectoNombre,
-      semestre,
-      horasCumplidas: horas,
-      fechaEmision,
-      distincionPremio,
-      premios,
+      usuarioId, nombreCompleto, ci, carrera, proyectoReceptor: proyectoNombre, semestre: gestion,
+      horasCumplidas: horas, fechaEmision, distincionPremio: premios[0]?.nombrePremio, premios,
       certificadosFundacion: certsFundacion.map((c) => ({
-        id: c.id,
-        nombreArchivo: c.nombreArchivo,
-        urlPdf: c.urlPdf,
-        fechaSubida: c.createdAt,
+        id: c.id, nombreArchivo: c.nombreArchivo, urlPdf: c.urlPdf, fechaSubida: c.createdAt,
         observaciones: c.observaciones,
       })),
-      actividadesRealizadas:
-        'Acompañamiento a beneficiarios, dinamización de talleres grupales, soporte en actividades cotidianas del centro.',
-      textoPreformateadoCopiar,
+      actividadesRealizadas, textoPreformateadoCopiar,
     };
   }
 
   async obtenerPlantillasLote(proyectoId?: number, semestre: string = '2/2026') {
-    const where: any = { activo: true };
+    const where: FindOptionsWhere<AsignacionUbicacionEntity> = { semestre };
     if (proyectoId) {
       where.idProyecto = proyectoId;
     }
@@ -710,6 +764,7 @@ La Paz, ${fechaEmision}.`;
       relations: {
         usuario: true,
         proyecto: true,
+        asistencias: true,
       },
     });
 
@@ -721,7 +776,18 @@ La Paz, ${fechaEmision}.`;
       where: { semestre },
     });
 
-    return asignaciones.map((asig) => {
+    const identidad = (asig: AsignacionUbicacionEntity) => asig.idUsuario + ':' + asig.idProyecto;
+    const elegibles = new Map<string, AsignacionUbicacionEntity>();
+    for (const asignacion of asignaciones) {
+      if (!asignacion.usuario) continue;
+      const clave = identidad(asignacion);
+      const previa = elegibles.get(clave);
+      if (!previa || Number(asignacion.activo) > Number(previa.activo) ||
+          (asignacion.activo === previa.activo && asignacion.id > previa.id)) {
+        elegibles.set(clave, asignacion);
+      }
+    }
+    return Array.from(elegibles.values(), (asig) => {
       const u = asig.usuario;
       const nombreCompleto = u
         ? `${u.nombres} ${u.primerApellido} ${u.segundoApellido || ''}`.trim()
@@ -729,15 +795,15 @@ La Paz, ${fechaEmision}.`;
       const ci = u?.ci || 'N/D';
       const carrera = u?.carrera || 'Carrera UCB';
       const proyectoNombre = asig.proyecto?.nombreProyecto || 'Centro Aliado';
-      const horas = asig.asistencias
-        ? asig.asistencias.reduce((sum, ast) => sum + (Number(ast.horasCalculadas) || 0), 0)
-        : 0;
+      const horas = this.asistenciasValidadas(asig)
+        .reduce((sum, ast) => sum + Number(ast.horasCalculadas), 0);
 
       const premio = todosPremios.find((p) => p.idUsuario === u?.id);
-      const certFundacion = certsFundacion.find((c) => c.idUsuario === u?.id);
+      const certFundacion = certsFundacion.find((c) => c.idUsuario === u?.id && c.idProyecto === asig.idProyecto);
 
       return {
-        idUsuario: u?.id || 0,
+        idUsuario: asig.idUsuario,
+        proyectoId: asig.idProyecto,
         nombreCompleto,
         ci,
         carrera,
@@ -782,7 +848,8 @@ La Paz, ${fechaEmision}.`;
 
     const proyectoId = esAdmin
       ? proyectoIdParam || actor.proyectoReceptorAsignadoId || proyectosDisponibles[0]?.id
-      : actor.proyectoReceptorAsignadoId;
+      : proyectoIdParam || actor.proyectoReceptorAsignadoId ||
+        (await this.proyectoRepo.findOneBy({ usuarioSupervisorId: usuarioId, semestre }))?.id;
 
     if (!proyectoId) {
       return {
@@ -801,8 +868,9 @@ La Paz, ${fechaEmision}.`;
       throw new NotFoundException(`Proyecto receptor con ID ${proyectoId} no encontrado`);
     }
 
+    if (!esAdmin) await this.verificarProyectoSupervisor(proyecto.id, usuarioId);
     const asignaciones = await this.asignacionRepo.find({
-      where: { idProyecto: proyectoId, estado: EstadoAsignacion.ACTIVO, activo: true },
+      where: { idProyecto: proyectoId, semestre, estado: EstadoAsignacion.ACTIVO, activo: true },
       relations: { usuario: true, asistencias: true },
       order: { id: 'ASC' },
     });
@@ -867,6 +935,20 @@ La Paz, ${fechaEmision}.`;
     };
   }
 
+  validarPdf(file?: Express.Multer.File): asserts file is Express.Multer.File {
+    if (!file || file.mimetype !== 'application/pdf' ||
+        !file.originalname.toLowerCase().endsWith('.pdf') ||
+        file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      throw new BadRequestException('Selecciona un archivo PDF válido.');
+    }
+  }
+
+  async verificarProyectoSupervisor(proyectoId: number, supervisorId: number) {
+    const proyecto = await this.proyectoRepo.findOneBy({ id: proyectoId });
+    if (!proyecto || !(await this.proyectosDelSupervisor(supervisorId, [proyecto])).length) throw new ForbiddenException('Solo puedes gestionar el proyecto que supervisas.');
+    return proyecto;
+  }
+
   async subirCertificadoFundacion(
     file: Express.Multer.File,
     proyectoId: number,
@@ -875,55 +957,19 @@ La Paz, ${fechaEmision}.`;
     subidoPor?: number,
     observaciones?: string,
   ): Promise<CertificadoFundacionEntity> {
-    if (!file) {
-      throw new BadRequestException('Se requiere el archivo PDF del certificado de la institución');
+    this.validarPdf(file);
+    const actor = subidoPor ? await this.userRepo.findOneBy({ id: subidoPor }) : undefined;
+    const proyectoIdFinal = proyectoId || actor?.proyectoReceptorAsignadoId;
+    if (!proyectoIdFinal) throw new BadRequestException('Selecciona un proyecto receptor.');
+    if (actor && [Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO].includes(actor.rol)) {
+      await this.verificarProyectoSupervisor(proyectoIdFinal, actor.id);
     }
-
-    const esPdf =
-      file.mimetype === 'application/pdf' ||
-      (file.originalname || '').toLowerCase().endsWith('.pdf');
-    if (!esPdf) {
-      throw new BadRequestException(
-        'El certificado de la institución externa debe subirse exclusivamente en formato PDF (.pdf)',
-      );
-    }
-
-    let proyectoIdFinal = proyectoId;
-    if (subidoPor) {
-      const actor = await this.userRepo.findOne({ where: { id: subidoPor } });
-      if (actor && (actor.rol === Role.ENCARGADO_RECEPTOR || actor.rol === Role.SUPERVISOR_CENTRO)) {
-        if (!actor.proyectoReceptorAsignadoId) {
-          throw new ForbiddenException('Tu cuenta de encargado receptor no tiene un proyecto asignado');
-        }
-        if (proyectoIdFinal && proyectoIdFinal !== actor.proyectoReceptorAsignadoId) {
-          throw new ForbiddenException('Solo puedes subir certificados para los catovoluntarios de tu proyecto asignado');
-        }
-        proyectoIdFinal = actor.proyectoReceptorAsignadoId;
-      }
-    }
-
-    if (!proyectoIdFinal) {
-      throw new BadRequestException('Se requiere el proyecto receptor para registrar el certificado');
-    }
-
-    const proyecto = await this.proyectoRepo.findOne({ where: { id: proyectoIdFinal } });
-    if (!proyecto) {
-      throw new NotFoundException(`Proyecto receptor con ID ${proyectoIdFinal} no encontrado`);
-    }
-
-    const usuario = await this.userRepo.findOne({ where: { id: usuarioId } });
-    if (!usuario) {
-      throw new NotFoundException(`Voluntario con ID ${usuarioId} no encontrado`);
-    }
-
-    const asignacionActiva = await this.asignacionRepo.findOne({
-      where: { idProyecto: proyectoIdFinal, idUsuario: usuarioId, estado: EstadoAsignacion.ACTIVO, activo: true },
+    const asignacion = await this.asignacionRepo.findOne({
+      where: { idProyecto: proyectoIdFinal, idUsuario: usuarioId, semestre },
+      relations: { usuario: true, proyecto: true },
     });
-    if (!asignacionActiva) {
-      throw new BadRequestException(
-        'El catovoluntario seleccionado no pertenece actualmente a este proyecto receptor',
-      );
-    }
+    if (!asignacion?.usuario) throw new NotFoundException('No se encontró la asignación en esta gestión.');
+    const { usuario, proyecto } = asignacion;
 
     // Subir a Storage (Cloudflare R2 o uploads local)
     const uploadResult = await this.storageService.uploadFile(file, 'certificados-fundacion');
@@ -996,11 +1042,12 @@ La Paz, ${fechaEmision}.`;
     });
   }
 
-  async eliminarCertificadoFundacion(id: number, subidoPor?: number) {
+  async eliminarCertificadoFundacion(id: number, supervisorId?: number) {
     const cert = await this.certificadoFundacionRepo.findOne({ where: { id } });
     if (!cert) {
       throw new NotFoundException(`Certificado con ID ${id} no encontrado`);
     }
+    if (supervisorId !== undefined) await this.verificarProyectoSupervisor(cert.idProyecto, supervisorId);
     await this.certificadoFundacionRepo.delete(id);
     return { success: true, message: 'Certificado de fundación eliminado correctamente' };
   }
