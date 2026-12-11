@@ -489,6 +489,9 @@ export class SemaforosService {
       nombrePremio: dto.nombrePremio.trim(),
       categoria: dto.categoria?.trim() || 'Liderazgo y Servicio',
       descripcion: dto.descripcion.trim(),
+      puesto: dto.puesto ?? null,
+      insigniaCodigo: dto.puesto ? `PUESTO_${dto.puesto}` : 'DISTINCION',
+      insigniaVersion: 1,
     });
 
     const guardado = await this.premioRepo.save(premio);

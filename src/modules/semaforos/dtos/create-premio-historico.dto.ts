@@ -1,4 +1,4 @@
-import { IsInt, IsNotEmpty, IsString, IsOptional } from 'class-validator';
+import { IsInt, IsNotEmpty, IsString, IsOptional, Max, Min, Matches } from 'class-validator';
 
 export class CreatePremioHistoricoDto {
   @IsInt()
@@ -6,6 +6,7 @@ export class CreatePremioHistoricoDto {
 
   @IsString()
   @IsNotEmpty({ message: 'El semestre de premiación es obligatorio' })
+  @Matches(/^[12]\/20\d{2}$/, { message: 'La gestión debe tener el formato 1/2027 o 2/2027' })
   semestre: string;
 
   @IsOptional()
@@ -23,4 +24,10 @@ export class CreatePremioHistoricoDto {
   @IsString()
   @IsNotEmpty({ message: 'La descripción del motivo del premio es obligatoria' })
   descripcion: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(3)
+  puesto?: number;
 }
