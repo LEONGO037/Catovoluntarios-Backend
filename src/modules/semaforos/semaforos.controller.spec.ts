@@ -1,3 +1,4 @@
+import { Role } from '../../common/enums/role.enum';
 jest.mock('../storage/storage.service', () => ({ StorageService: class {} }));
 
 import { Test, TestingModule } from '@nestjs/testing';
@@ -55,7 +56,7 @@ describe('SemaforosController', () => {
       };
       mockSemaforosService.guardarReporteSemaforo.mockResolvedValue({ id: 1, ...dto });
 
-      const res = await controller.guardarReporte(dto, { sub: 10 });
+      const res = await controller.guardarReporte(dto, { id: 10, rol: Role.CATOLIDER });
       expect(mockSemaforosService.guardarReporteSemaforo).toHaveBeenCalledWith(dto, 10);
       expect(res).toHaveProperty('id', 1);
     });
@@ -67,7 +68,7 @@ describe('SemaforosController', () => {
       });
 
       const res = await controller.obtenerPorProyecto(1, { mes: 'Septiembre', anio: 2026 });
-      expect(mockSemaforosService.obtenerReportesPorProyecto).toHaveBeenCalledWith(1, 'Septiembre', 2026);
+      expect(mockSemaforosService.obtenerReportesPorProyecto).toHaveBeenCalledWith(1, 'Septiembre', 2026, undefined);
       expect(res.proyecto.nombre).toBe('Hogar San Ramón');
     });
 
@@ -137,7 +138,7 @@ describe('SemaforosController', () => {
       };
       mockSemaforosService.registrarFeedbackProyecto.mockResolvedValue({ id: 1, ...dto });
 
-      const res = await controller.registrarFeedback(dto);
+      const res = await controller.registrarFeedback(dto, { id: 10, rol: Role.ENCARGADO_RECEPTOR });
       expect(res.id).toBe(1);
     });
 
@@ -148,7 +149,7 @@ describe('SemaforosController', () => {
         textoPreformateadoCopiar: 'CERTIFICADO...',
       });
 
-      const res = await controller.generarPlantillaCertificado(1, '2/2026');
+      const res = await controller.generarPlantillaCertificado(1, '2/2026', { id: 1, rol: Role.VOLUNTARIO });
       expect(res.textoPreformateadoCopiar).toContain('CERTIFICADO');
     });
 
@@ -163,9 +164,9 @@ describe('SemaforosController', () => {
         fakeFile,
         1,
         3,
+        { id: 10, rol: Role.ADMIN_PASTORAL },
         '2/2026',
         'Todo en orden',
-        { sub: 10 },
       );
       expect(mockSemaforosService.subirCertificadoFundacion).toHaveBeenCalledWith(
         fakeFile,

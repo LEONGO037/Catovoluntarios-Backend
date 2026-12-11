@@ -12,6 +12,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 DROP TABLE IF EXISTS notificaciones_movimiento CASCADE;
 DROP TABLE IF EXISTS notificaciones_sistema CASCADE;
+DROP TABLE IF EXISTS solicitudes_certificados CASCADE;
 DROP TABLE IF EXISTS certificados_fundacion CASCADE;
 DROP TABLE IF EXISTS evaluaciones_proyectos_receptores CASCADE;
 DROP TABLE IF EXISTS premios_historicos CASCADE;
@@ -684,7 +685,8 @@ CREATE TABLE premios_historicos (
 CREATE TABLE evaluaciones_proyectos_receptores (
     id SERIAL PRIMARY KEY,
     proyecto_id INT NOT NULL REFERENCES proyectos_receptores(id) ON DELETE CASCADE,
-    semestre_id INT NOT NULL REFERENCES semestres(id) ON DELETE RESTRICT,
+    semestre_id INT REFERENCES semestres(id) ON DELETE RESTRICT,
+    semestre VARCHAR(20) NOT NULL DEFAULT '2/2026',
     voluntarios_recibidos INT DEFAULT 0 NOT NULL,
     voluntarios_culminados INT DEFAULT 0 NOT NULL,
     calificacion_grupo INT CHECK (calificacion_grupo BETWEEN 1 AND 5),
@@ -698,8 +700,11 @@ CREATE TABLE evaluaciones_proyectos_receptores (
     -- Enlace Cloudflare R2 opcional si la institución adjunta un acta firmada
     documento_respaldo_url VARCHAR(1000),
     fecha_evaluacion DATE DEFAULT CURRENT_DATE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_evaluacion_proyecto_semestre UNIQUE (proyecto_id, semestre_id)
 );
+CREATE INDEX idx_evaluaciones_proyecto_gestion ON evaluaciones_proyectos_receptores (proyecto_id, semestre);
 
 -- ====================================================================
 -- 21. TABLA: NOTIFICACIONES_SISTEMA (Alertas internas y movimientos)
@@ -737,6 +742,26 @@ CREATE TABLE certificados_fundacion (
 );
 CREATE INDEX idx_certificados_fundacion_proyecto_semestre ON certificados_fundacion (id_proyecto, semestre);
 CREATE INDEX idx_certificados_fundacion_usuario ON certificados_fundacion (id_usuario);
+
+-- Solicitudes y certificados firmados de Pastoral (P-21)
+CREATE TABLE solicitudes_certificados (
+    id SERIAL PRIMARY KEY,
+    usuario_id INT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    semestre VARCHAR(20) NOT NULL,
+    proyecto_id INT NOT NULL REFERENCES proyectos_receptores(id) ON DELETE RESTRICT,
+    estado VARCHAR(12) NOT NULL DEFAULT 'SOLICITADO',
+    certificado_pdf_url VARCHAR(1000),
+    fecha_solicitud TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_emision TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_solicitud_certificado_estado CHECK (
+        (estado = 'SOLICITADO' AND certificado_pdf_url IS NULL AND fecha_emision IS NULL)
+        OR (estado = 'EMITIDO' AND certificado_pdf_url IS NOT NULL AND fecha_emision IS NOT NULL)
+    ),
+    CONSTRAINT uq_solicitud_certificado UNIQUE (usuario_id, semestre, proyecto_id)
+);
+CREATE INDEX IF NOT EXISTS idx_solicitudes_certificados_gestion ON solicitudes_certificados (semestre, estado);
 
 -- ====================================================================
 -- 23. TRIGGERS AUTOMÁTICOS

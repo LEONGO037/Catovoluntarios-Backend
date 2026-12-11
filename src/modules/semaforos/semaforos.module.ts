@@ -1,3 +1,7 @@
+import { CierreSemestralController } from './cierre-semestral.controller';
+import { CertificadosOficialesService } from './certificados-oficiales.service';
+import { SolicitudCertificadoEntity } from './entities/solicitud-certificado.entity';
+import { GestionesModule } from '../gestiones/gestiones.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SemaforosController } from './semaforos.controller';
@@ -15,6 +19,7 @@ import { NotificacionesModule } from '../notificaciones/notificaciones.module';
 @Module({
   imports: [
     TypeOrmModule.forFeature([
+      SolicitudCertificadoEntity,
       ReporteSemaforoEntity,
       PremioHistoricoEntity,
       EvaluacionProyectoEntity,
@@ -23,11 +28,12 @@ import { NotificacionesModule } from '../notificaciones/notificaciones.module';
       AsignacionUbicacionEntity,
       ProyectoReceptorEntity,
     ]),
+    GestionesModule,
     StorageModule,
     NotificacionesModule,
   ],
-  controllers: [SemaforosController],
-  providers: [SemaforosService],
+  controllers: [SemaforosController, CierreSemestralController],
+  providers: [SemaforosService, CertificadosOficialesService],
   exports: [SemaforosService],
 })
 export class SemaforosModule {}

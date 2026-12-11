@@ -1,5 +1,6 @@
 jest.mock('../storage/storage.service', () => ({ StorageService: class {} }));
 
+import { GestionesService } from '../gestiones/gestiones.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
@@ -46,6 +47,7 @@ describe('SemaforosService', () => {
   };
 
   const mockUserRepo = {
+    findOneBy: jest.fn(),
     find: jest.fn(),
     findOne: jest.fn(),
   };
@@ -77,6 +79,7 @@ describe('SemaforosService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SemaforosService,
+        { provide: GestionesService, useValue: { obtenerOpciones: jest.fn().mockResolvedValue({ activa: '2/2026' }) } },
         {
           provide: getRepositoryToken(ReporteSemaforoEntity),
           useValue: mockSemaforoRepo,
@@ -182,25 +185,20 @@ describe('SemaforosService', () => {
           cuposSolicitadosProximoSemestre: 12,
           bloque4ObservacionesSugerenciasLibres: '',
           nombreResponsableLlenado: 'Miriam Salinas',
-        }),
+        }, 5),
       ).rejects.toThrow(BadRequestException);
     });
   });
 
   describe('generarPlantillaCertificado', () => {
     it('debe generar texto preformateado para copiar al portapapeles', async () => {
-      mockUserRepo.findOne.mockResolvedValue({
-        id: 1,
-        ci: '8392104 LP',
-        nombres: 'Rodrigo',
-        primerApellido: 'Quispe',
-        segundoApellido: 'Mendoza',
-        carrera: 'Ing. Biomédica',
-        asignaciones: [
-          {
-            proyecto: { nombreProyecto: 'Hogar San Ramón' },
-          },
-        ],
+      mockAsignacionRepo.findOne.mockResolvedValue({
+        usuario: {
+          id: 1, ci: '8392104 LP', nombres: 'Rodrigo', primerApellido: 'Quispe',
+          segundoApellido: 'Mendoza', carrera: 'Ing. Biomédica',
+        },
+        proyecto: { nombreProyecto: 'Hogar San Ramón' },
+        asistencias: [],
       });
       mockPremioRepo.find.mockResolvedValue([]);
       mockCertificadoFundacionRepo.find.mockResolvedValue([]);
@@ -213,13 +211,35 @@ describe('SemaforosService', () => {
     });
   });
 
+  it('promedia por mes, excluye otros semestres y muestra a los ganadores al consultar como Catolíder', async () => {
+    const usuario = { id: 1, nombres: 'Marta', primerApellido: 'Paz', ci: '1' };
+    const proyecto = { nombreProyecto: 'Hogar San Ramón' };
+    mockAsignacionRepo.find.mockResolvedValue([
+      { idUsuario: 1, idProyecto: 2, usuario, proyecto, semaforos: [
+        { mes: 'Septiembre', anio: 2026, colorSemaforo: 'Morado', observacionesDesempeno: 'Apoyo destacado.' },
+        { mes: 'Junio', anio: 2026, colorSemaforo: 'Rojo' },
+      ] },
+      { idUsuario: 1, idProyecto: 1, usuario, proyecto, semaforos: [
+        { mes: 'Septiembre', anio: 2026, colorSemaforo: 'Verde' },
+        { mes: 'Octubre', anio: 2026, colorSemaforo: 'Amarillo' },
+      ] },
+    ]);
+    mockPremioRepo.find.mockResolvedValue([{ idUsuario: 1, nombrePremio: 'Servicio destacado' }]);
+
+    const ranking = await service.obtenerRankingDestacados('2/2026');
+    expect(ranking.rankingCompleto[0].score).toBe(6.25);
+    expect(ranking.rankingCompleto[0].historial).toHaveLength(3);
+    const lectura = await service.obtenerRankingDestacados('2/2026', true);
+    expect(lectura.rankingCompleto).toEqual([]);
+    expect(lectura.podio[0]).toMatchObject({ premios: ['Servicio destacado'], historial: [] });
+  });
+
   describe('certificadosFundacion', () => {
     it('debe subir certificado de fundación y emitir notificación', async () => {
-      mockProyectoRepo.findOne.mockResolvedValue({ id: 1, nombreProyecto: 'Hogar San Ramón' });
-      mockUserRepo.findOne.mockResolvedValue({
-        id: 3,
-        nombres: 'Mateo',
-        primerApellido: 'Flores',
+      mockUserRepo.findOneBy.mockResolvedValue({ id: 5, rol: 'ADMIN_PASTORAL' });
+      mockAsignacionRepo.findOne.mockResolvedValue({
+        usuario: { id: 3, nombres: 'Mateo', primerApellido: 'Flores' },
+        proyecto: { id: 1, nombreProyecto: 'Hogar San Ramón' },
       });
       mockCertificadoFundacionRepo.findOne.mockResolvedValue(null);
       mockCertificadoFundacionRepo.create.mockImplementation((data) => ({ id: 10, ...data }));
@@ -227,7 +247,7 @@ describe('SemaforosService', () => {
 
       const fakeFile = {
         originalname: 'Certificado_Hogar_San_Ramon.pdf',
-        buffer: Buffer.from('PDF content'),
+        buffer: Buffer.from('%PDF-1.4'),
         mimetype: 'application/pdf',
       } as any;
 

@@ -29,7 +29,7 @@ describe('NotificacionesService - eventos M01', () => {
     jest.clearAllMocks();
   });
 
-  it('solicitudCertificadoCreada notifica a ADMIN_PASTORAL con enlace a /certificados', async () => {
+  it('solicitudCertificadoCreada notifica a ADMIN_PASTORAL con enlace a la bandeja de solicitudes', async () => {
     await service.solicitudCertificadoCreada({
       voluntarioNombre: 'Camila Álvarez',
       rolSolicitante: Role.VOLUNTARIO,
@@ -41,7 +41,7 @@ describe('NotificacionesService - eventos M01', () => {
       expect.objectContaining({
         userId: 1,
         tipo: 'SOLICITUD_CERTIFICADO',
-        enlaceDestino: '/certificados',
+        enlaceDestino: '/certificados?tab=solicitudes',
       }),
     ]);
   });

@@ -20,11 +20,11 @@ export class EvaluacionProyectoEntity extends BaseEntity {
   @Column({ type: 'int', name: 'voluntarios_culminados', default: 0 })
   voluntariosCulminados: number;
 
-  @Column({ type: 'int', name: 'calificacion_grupo', default: 5 })
-  calificacionGrupo: number; // 1 a 5
+  @Column({ type: 'int', name: 'calificacion_grupo', nullable: true })
+  calificacionGrupo: number | null; // 1 a 5
 
-  @Column({ type: 'int', name: 'calificacion_catolider', default: 5 })
-  calificacionCatolider: number; // 1 a 5
+  @Column({ type: 'int', name: 'calificacion_catolider', nullable: true })
+  calificacionCatolider: number | null; // 1 a 5
 
   @Column({ type: 'boolean', name: 'solicita_continuidad_convenio', default: true })
   solicitaContinuidadConvenio: boolean;
@@ -39,10 +39,10 @@ export class EvaluacionProyectoEntity extends BaseEntity {
   nombreResponsableLlenado: string;
 
   @Column({ type: 'varchar', length: 100, name: 'cargo_responsable', nullable: true })
-  cargoResponsable?: string;
+  cargoResponsable: string | null;
 
   @Column({ type: 'varchar', length: 1000, name: 'documento_respaldo_url', nullable: true })
-  documentoRespaldoUrl?: string;
+  documentoRespaldoUrl: string | null;
 
   @Column({ type: 'date', name: 'fecha_evaluacion', default: () => 'CURRENT_DATE' })
   fechaEvaluacion: Date;

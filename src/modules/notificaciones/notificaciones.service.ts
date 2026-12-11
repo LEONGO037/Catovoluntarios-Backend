@@ -122,8 +122,8 @@ export class NotificacionesService {
     anio: number;
     observaciones?: string;
     semestre?: string;
-  }) {
-    const admins = await this.users.find({
+  }, manager?: EntityManager) {
+    const admins = await (manager?.getRepository(UserEntity) ?? this.users).find({
       where: { rol: Role.ADMIN_PASTORAL, activo: true },
     });
     if (!admins.length) return;
@@ -131,7 +131,7 @@ export class NotificacionesService {
     const detalle = datos.observaciones ? ` Motivo: "${datos.observaciones}".` : '';
     const sem = datos.semestre || '2/2026';
 
-    await this.notificaciones.insert(
+    await (manager?.getRepository(NotificacionEntity) ?? this.notificaciones).insert(
       admins.map((admin) => ({
         userId: admin.id,
         semestre: sem,
@@ -187,8 +187,8 @@ export class NotificacionesService {
     rolSolicitante?: string;
     proyectoNombre?: string;
     semestre: string;
-  }) {
-    const admins = await this.users.find({
+  }, manager?: EntityManager) {
+    const admins = await (manager?.getRepository(UserEntity) ?? this.users).find({
       where: { rol: Role.ADMIN_PASTORAL, activo: true },
     });
     if (!admins.length) return;
@@ -196,14 +196,14 @@ export class NotificacionesService {
     const proyectoTxt = datos.proyectoNombre ? ` del proyecto "${datos.proyectoNombre}"` : '';
     const rolTxt = datos.rolSolicitante === Role.CATOLIDER ? 'Catolíder' : 'Catovoluntario';
 
-    await this.notificaciones.insert(
+    await (manager?.getRepository(NotificacionEntity) ?? this.notificaciones).insert(
       admins.map((admin) => ({
         userId: admin.id,
         semestre: datos.semestre,
         titulo: 'Nueva Solicitud de Certificado Oficial',
         mensaje: `${datos.voluntarioNombre} (${rolTxt}${proyectoTxt}) solicitó su certificado oficial de Pastoral para la gestión ${datos.semestre}.`,
         tipo: 'SOLICITUD_CERTIFICADO',
-        enlaceDestino: '/certificados',
+        enlaceDestino: '/certificados?tab=solicitudes',
       })),
     );
   }
@@ -213,8 +213,8 @@ export class NotificacionesService {
     supervisorNombre?: string;
     continuaConvenio?: boolean;
     semestre: string;
-  }) {
-    const admins = await this.users.find({
+  }, manager?: EntityManager) {
+    const admins = await (manager?.getRepository(UserEntity) ?? this.users).find({
       where: { rol: Role.ADMIN_PASTORAL, activo: true },
     });
     if (!admins.length) return;
@@ -227,7 +227,7 @@ export class NotificacionesService {
           ? ' Indicó no continuar el próximo semestre.'
           : '';
 
-    await this.notificaciones.insert(
+    await (manager?.getRepository(NotificacionEntity) ?? this.notificaciones).insert(
       admins.map((admin) => ({
         userId: admin.id,
         semestre: datos.semestre,
