@@ -78,6 +78,31 @@ export class HorarioProyectoDto {
   horaFin: string;
 }
 
+export class EncargadoExternoDto {
+  @IsString()
+  @IsNotEmpty({ message: 'El nombre del encargado externo es obligatorio' })
+  nombres: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'El primer apellido del encargado externo es obligatorio' })
+  primerApellido: string;
+
+  @IsOptional()
+  @IsString()
+  segundoApellido?: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'El cargo del encargado externo es obligatorio' })
+  cargo: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'El teléfono del encargado externo es obligatorio' })
+  telefono: string;
+
+  @IsEmail({}, { message: 'El correo del encargado externo no es válido' })
+  correo: string;
+}
+
 @ValidatorConstraint({ name: 'isFixedFareWithoutArbitraryCents', async: false })
 export class IsFixedFareConstraint implements ValidatorConstraintInterface {
   validate(value: number) {
@@ -220,4 +245,14 @@ export class CreateProyectoReceptorDto {
     message: 'modalidadAsistencia debe ser DIGITAL o MANUAL',
   })
   modalidadAsistencia?: ModalidadAsistencia;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EncargadoExternoDto)
+  encargado_externo?: EncargadoExternoDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EncargadoExternoDto)
+  encargadoExterno?: EncargadoExternoDto;
 }

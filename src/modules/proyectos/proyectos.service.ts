@@ -1,5 +1,7 @@
 import {
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -7,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import * as bcrypt from 'bcryptjs';
 import {
   HorarioAtencionProyecto,
   ModalidadAsistencia,
@@ -15,6 +18,7 @@ import {
 import { InstitucionEntity } from './entities/institucion.entity';
 import {
   CreateProyectoReceptorDto,
+  EncargadoExternoDto,
   normalizarDiaSemana,
   normalizarModalidadAsistencia,
 } from './dto/create-proyecto-receptor.dto';
@@ -25,6 +29,10 @@ import {
   AsignacionUbicacionEntity,
   EstadoAsignacion,
 } from '../ubicacion/entities/asignacion-ubicacion.entity';
+import { UserEntity } from '../users/entities/user.entity';
+import { Role } from '../../common/enums/role.enum';
+import type { MailService } from '../mail/mail.service';
+import { generarPasswordTemporal } from '../entrevistas/utils/password-temporal.util';
 
 export interface ProyectoConOcupacion {
   id: number;
@@ -62,6 +70,8 @@ export interface ProyectoConOcupacion {
 
 @Injectable()
 export class ProyectosService {
+  private readonly logger = new Logger(ProyectosService.name);
+
   constructor(
     @InjectRepository(ProyectoReceptorEntity)
     private readonly proyectoRepository: Repository<ProyectoReceptorEntity>,
@@ -71,6 +81,12 @@ export class ProyectosService {
     private readonly asignacionRepository: Repository<AsignacionUbicacionEntity>,
     @Optional()
     private readonly dataSource?: DataSource,
+    @Optional()
+    @InjectRepository(UserEntity)
+    private readonly userRepository?: Repository<UserEntity>,
+    @Optional()
+    @Inject('MAIL_SERVICE')
+    private readonly mailService?: MailService,
   ) {}
 
   async obtenerGestionActiva(
@@ -332,7 +348,127 @@ export class ProyectosService {
       activo: true,
     });
 
-    return await this.proyectoRepository.save(nuevoProyecto);
+    const proyectoGuardado = await this.proyectoRepository.save(nuevoProyecto);
+
+    const encargadoExterno =
+      createDto.encargado_externo ?? createDto.encargadoExterno;
+    if (
+      modalidadAsistencia === ModalidadAsistencia.DIGITAL &&
+      encargadoExterno &&
+      this.userRepository
+    ) {
+      await this.registrarEncargadoExterno(
+        proyectoGuardado,
+        encargadoExterno,
+        semestre,
+      );
+    }
+
+    return proyectoGuardado;
+  }
+
+  private async registrarEncargadoExterno(
+    proyecto: ProyectoReceptorEntity,
+    datos: EncargadoExternoDto,
+    semestre: string,
+  ): Promise<void> {
+    if (!this.userRepository) return;
+
+    const emailNorm = datos.correo.trim().toLowerCase();
+    const nombres = datos.nombres.trim();
+    const primerApellido = datos.primerApellido.trim();
+    const segundoApellido = datos.segundoApellido?.trim() || undefined;
+    const cargo = datos.cargo.trim();
+    const telefono = datos.telefono.trim();
+
+    const existente = await this.userRepository.findOne({
+      where: { email: emailNorm },
+    });
+
+    if (existente && existente.rol !== Role.ENCARGADO_RECEPTOR) {
+      throw new ConflictException(
+        `El correo ${emailNorm} ya está registrado con el rol ${existente.rol}. Usa otro correo para el encargado externo.`,
+      );
+    }
+
+    if (existente) {
+      existente.nombres = nombres;
+      existente.primerApellido = primerApellido;
+      existente.segundoApellido = segundoApellido;
+      existente.cargo = cargo;
+      existente.telefono = telefono;
+      existente.proyectoReceptorAsignadoId = proyecto.id;
+      existente.activo = true;
+
+      if (!existente.credencialesEnviadasEn) {
+        const passwordTemporal = generarPasswordTemporal();
+        const salt = await bcrypt.genSalt(10);
+        existente.passwordHash = await bcrypt.hash(passwordTemporal, salt);
+        existente.debeCambiarPassword = true;
+        await this.userRepository.save(existente);
+
+        const enviado = this.mailService
+          ? await this.mailService.sendBienvenidaEncargadoExternoEmail({
+              email: emailNorm,
+              nombres: `${nombres} ${primerApellido}`,
+              cargo,
+              proyectoNombre: proyecto.nombre_proyecto,
+              passwordTemporal,
+            })
+          : false;
+
+        if (enviado) {
+          existente.credencialesEnviadasEn = new Date();
+          await this.userRepository.save(existente);
+        }
+      } else {
+        await this.userRepository.save(existente);
+      }
+      return;
+    }
+
+    const passwordTemporal = generarPasswordTemporal();
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(passwordTemporal, salt);
+    const ciSintetico = `EXT-${Date.now().toString().slice(-8)}-${Math.floor(Math.random() * 90 + 10)}`;
+
+    const nuevoEncargado = this.userRepository.create({
+      tipoDocumento: 'CI',
+      ci: ciSintetico,
+      email: emailNorm,
+      passwordHash,
+      nombres,
+      primerApellido,
+      segundoApellido,
+      cargo,
+      telefono,
+      rol: Role.ENCARGADO_RECEPTOR,
+      semestreIngreso: semestre,
+      activo: true,
+      debeCambiarPassword: true,
+      proyectoReceptorAsignadoId: proyecto.id,
+    });
+
+    const guardado = await this.userRepository.save(nuevoEncargado);
+
+    const enviado = this.mailService
+      ? await this.mailService.sendBienvenidaEncargadoExternoEmail({
+          email: emailNorm,
+          nombres: `${nombres} ${primerApellido}`,
+          cargo,
+          proyectoNombre: proyecto.nombre_proyecto,
+          passwordTemporal,
+        })
+      : false;
+
+    if (enviado) {
+      guardado.credencialesEnviadasEn = new Date();
+      await this.userRepository.save(guardado);
+    } else {
+      this.logger.warn(
+        `No se pudo enviar el correo de credenciales al encargado externo ${emailNorm} del proyecto ${proyecto.nombre_proyecto}.`,
+      );
+    }
   }
 
   async findAll(filter: FilterProyectoDto): Promise<{
