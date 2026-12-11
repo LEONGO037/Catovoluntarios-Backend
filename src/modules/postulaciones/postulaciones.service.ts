@@ -357,6 +357,20 @@ export class PostulacionesService {
     if (updateDto.observaciones !== undefined) {
       postulacion.observacionesPostulacion = updateDto.observaciones;
     }
-    return await this.postulacionRepo.save(postulacion);
+    const guardada = await this.postulacionRepo.save(postulacion);
+
+    // Si es marcado como DESCARTADO (No Apto) tras postular, desactivar su cuenta
+    // de postulante para impedir cualquier acceso al sistema.
+    if (typeof this.dataSource?.query === 'function') {
+      const activo = updateDto.estado !== EstadoPostulacion.DESCARTADO;
+      await this.dataSource.query(
+        `UPDATE usuarios
+            SET activo = $1, updated_at = now()
+          WHERE id = $2 AND rol::text IN ('POSTULANTE', 'INTERESADO')`,
+        [activo, guardada.userId],
+      );
+    }
+
+    return guardada;
   }
 }

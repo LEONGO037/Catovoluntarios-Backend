@@ -242,7 +242,14 @@ export class PsicologiaService {
         if (aceptaComoVoluntario(dto.dictamen)) {
           await manager.query(
             `UPDATE usuarios
-                SET rol = 'VOLUNTARIO', updated_at = now()
+                SET rol = 'VOLUNTARIO', activo = true, updated_at = now()
+              WHERE id = $1 AND rol::text = ANY($2::text[])`,
+            [cuenta.userId, ROLES_PREVIOS_AL_ALTA],
+          );
+        } else {
+          await manager.query(
+            `UPDATE usuarios
+                SET activo = false, updated_at = now()
               WHERE id = $1 AND rol::text = ANY($2::text[])`,
             [cuenta.userId, ROLES_PREVIOS_AL_ALTA],
           );
@@ -340,11 +347,24 @@ export class PsicologiaService {
    */
   private async darDeAlta(
     evaluacion: EvaluacionPsicologicaEntity,
-    cuenta: { userId: number; email: string; nombres: string; rol: string },
+    cuenta: {
+      userId: number;
+      email: string;
+      nombres: string;
+      rol: string;
+      credencialesEnviadasEn?: Date | null;
+    },
     gestion: string,
   ): Promise<EstadoAlta> {
     if (!aceptaComoVoluntario(evaluacion.dictamen)) return 'NO_APLICA';
     if (evaluacion.altaNotificadaEn) return 'YA_NOTIFICADA';
+    if (cuenta.credencialesEnviadasEn) {
+      evaluacion.altaNotificadaEn = cuenta.credencialesEnviadasEn;
+      await this.evaluaciones.update(evaluacion.id, {
+        altaNotificadaEn: evaluacion.altaNotificadaEn,
+      });
+      return 'YA_NOTIFICADA';
+    }
     if (![...ROLES_PREVIOS_AL_ALTA, 'VOLUNTARIO'].includes(cuenta.rol)) {
       this.logger.warn(
         `La cuenta ${cuenta.userId} tiene rol ${cuenta.rol}; no se envía el alta de Catovoluntario`,
@@ -357,7 +377,7 @@ export class PsicologiaService {
         cuenta.userId,
         passwordTemporal,
       );
-      await this.notificacionesService.altaCatovoluntarioAprobada({
+      const resultado = await this.notificacionesService.altaCatovoluntarioAprobada({
         userId: cuenta.userId,
         email: cuenta.email,
         nombres: cuenta.nombres,
@@ -365,6 +385,19 @@ export class PsicologiaService {
         passwordTemporal,
         observado: evaluacion.dictamen === DictamenPsicologico.OBSERVADO,
       });
+      if (resultado.yaEnviadas) {
+        evaluacion.altaNotificadaEn = new Date();
+        await this.evaluaciones.update(evaluacion.id, {
+          altaNotificadaEn: evaluacion.altaNotificadaEn,
+        });
+        return 'YA_NOTIFICADA';
+      }
+      if (!resultado.correoEnviado) {
+        this.logger.warn(
+          `No se pudo enviar el correo de credenciales al usuario ${cuenta.userId} (${cuenta.email}); el alta queda pendiente de notificación`,
+        );
+        return 'PENDIENTE_NOTIFICACION';
+      }
       evaluacion.altaNotificadaEn = new Date();
       await this.evaluaciones.update(evaluacion.id, {
         altaNotificadaEn: evaluacion.altaNotificadaEn,

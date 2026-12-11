@@ -7,7 +7,7 @@ const MINUSCULAS = 'abcdefghijkmnpqrstuvwxyz';
 const DIGITOS = '23456789';
 const ESPECIALES = '!@#$%*?-_';
 const TODOS = MAYUSCULAS + MINUSCULAS + DIGITOS + ESPECIALES;
-const LONGITUD = 14;
+const LONGITUD = 12;
 
 function elegir(alfabeto: string): string {
   return alfabeto[randomInt(alfabeto.length)];
@@ -15,7 +15,7 @@ function elegir(alfabeto: string): string {
 
 /**
  * Contraseña temporal aleatoria (crypto) que cumple PASSWORD_POLICY_REGEX:
- * 14 caracteres con al menos una mayúscula, una minúscula, un dígito y un especial.
+ * 12 caracteres con al menos una mayúscula, una minúscula, un dígito y un especial.
  */
 export function generarPasswordTemporal(): string {
   const caracteres = [

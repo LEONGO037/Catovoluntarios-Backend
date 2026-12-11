@@ -34,6 +34,12 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales incorrectas o usuario no registrado');
     }
 
+    if (await this.esPostulanteNoApto(user.id, user.rol)) {
+      throw new UnauthorizedException(
+        'Tu postulación fue marcada como No Apto en el proceso de evaluación. No tienes acceso al sistema.',
+      );
+    }
+
     if (!user.activo) {
       throw new UnauthorizedException('Tu cuenta ha sido desactivada temporalmente por Pastoral UCB');
     }
@@ -74,6 +80,7 @@ export class AuthService {
         primerApellido: user.primerApellido,
         segundoApellido: user.segundoApellido,
         carrera: user.carrera,
+        cargo: user.cargo,
         telefono: user.telefono,
         debeCambiarPassword: Boolean(user.debeCambiarPassword),
         ...proyectoInfo,
@@ -85,8 +92,14 @@ export class AuthService {
     const { email } = forgotPasswordDto;
     const user = await this.usersService.findByEmail(email);
 
-    if (!user) {
-      // Por seguridad evitamos revelar si el email existe
+    if (
+      !user ||
+      !user.activo ||
+      user.rol === Role.POSTULANTE ||
+      (user.rol as string) === 'INTERESADO' ||
+      (await this.esPostulanteNoApto(user.id, user.rol))
+    ) {
+      // Por seguridad evitamos revelar si el email existe o está bloqueado
       return {
         success: true,
         message:
@@ -127,6 +140,17 @@ export class AuthService {
 
     if (payload.purpose !== 'reset_password') {
       throw new BadRequestException('Token no válido para restablecimiento de contraseña');
+    }
+
+    const user = await this.usersService.findById(payload.sub);
+    if (
+      !user ||
+      !user.activo ||
+      user.rol === Role.POSTULANTE ||
+      (user.rol as string) === 'INTERESADO' ||
+      (await this.esPostulanteNoApto(user.id, user.rol))
+    ) {
+      throw new UnauthorizedException('Tu cuenta no tiene acceso habilitado al sistema');
     }
 
     await this.usersService.updatePassword(payload.sub, newPassword);
@@ -188,6 +212,7 @@ export class AuthService {
       telefono: user.telefono ?? '',
       zonaResidencia: zonaRows[0]?.zona_residencia ?? '',
       carrera: user.carrera ?? '',
+      cargo: user.cargo ?? '',
       debeCambiarPassword: Boolean(user.debeCambiarPassword),
       ...proyectoInfo,
     };
@@ -297,5 +322,45 @@ export class AuthService {
         carrera: newUser.carrera,
       },
     };
+  }
+
+  /**
+   * Verifica si el usuario quedó marcado como No Apto en su última postulación
+   * (descartado tras postular, No Apto en entrevista o Rechazado en psicología).
+   */
+  private async esPostulanteNoApto(userId: number, rol: Role): Promise<boolean> {
+    if (
+      rol !== Role.POSTULANTE &&
+      (rol as string) !== 'INTERESADO' &&
+      rol !== Role.VOLUNTARIO
+    ) {
+      return false;
+    }
+
+    const rows: { no_apto: boolean }[] = await this.dataSource.query(
+      `SELECT (
+         p.estado_postulacion::text = 'DESCARTADO'
+         OR EXISTS (
+           SELECT 1
+             FROM entrevistas e
+            WHERE e.postulacion_id = p.id
+              AND e.ficha_finalizada_en IS NOT NULL
+              AND e.dictamen::text = 'NO_RECOMENDADO'
+         )
+         OR EXISTS (
+           SELECT 1
+             FROM evaluaciones_psicologicas ep
+            WHERE ep.postulacion_id = p.id
+              AND ep.dictamen::text = 'NO_HABILITADO'
+         )
+       ) AS no_apto
+       FROM postulaciones p
+       WHERE p.user_id = $1
+       ORDER BY p.id DESC
+       LIMIT 1`,
+      [userId],
+    );
+
+    return Boolean(rows[0]?.no_apto);
   }
 }

@@ -13,6 +13,7 @@ describe('NotificacionesService - eventos M01', () => {
   };
   const usersRepo = {
     find: jest.fn(async () => [{ id: 1, rol: Role.ADMIN_PASTORAL, activo: true }]),
+    findOne: jest.fn(async () => null),
     update: jest.fn(async () => ({ affected: 1 })),
   };
   const mailService = {
@@ -74,6 +75,9 @@ describe('NotificacionesService - eventos M01', () => {
     });
 
     expect(usersRepo.update).toHaveBeenCalledWith(55, { debeCambiarPassword: true });
+    expect(usersRepo.update).toHaveBeenCalledWith(55, {
+      credencialesEnviadasEn: expect.any(Date),
+    });
     expect(notificacionesRepo.insert).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 55,
@@ -88,5 +92,26 @@ describe('NotificacionesService - eventos M01', () => {
       observado: false,
     });
     expect(res).toEqual({ notificado: true, correoEnviado: true });
+  });
+
+  it('altaCatovoluntarioAprobada no reenvía correo si el usuario ya tiene credencialesEnviadasEn', async () => {
+    usersRepo.findOne.mockResolvedValueOnce({
+      id: 55,
+      credencialesEnviadasEn: new Date('2026-12-01T10:00:00Z'),
+    } as never);
+
+    const res = await service.altaCatovoluntarioAprobada({
+      userId: 55,
+      email: 'postulante@ucb.edu.bo',
+      nombres: 'Lucía',
+      semestre: '2/2026',
+      passwordTemporal: 'Temp1234!',
+      observado: true,
+    });
+
+    expect(mailService.sendBienvenidaVoluntarioEmail).not.toHaveBeenCalled();
+    expect(notificacionesRepo.insert).not.toHaveBeenCalled();
+    expect(usersRepo.update).not.toHaveBeenCalled();
+    expect(res).toEqual({ notificado: false, correoEnviado: false, yaEnviadas: true });
   });
 });

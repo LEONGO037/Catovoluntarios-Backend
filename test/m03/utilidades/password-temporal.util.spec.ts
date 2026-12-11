@@ -2,9 +2,11 @@ import { PASSWORD_POLICY_REGEX } from '../../../src/common/validators/password-p
 import { generarPasswordTemporal } from '../../../src/modules/entrevistas/utils/password-temporal.util';
 
 describe('generarPasswordTemporal (unitarias)', () => {
-  it('cumple la política de contraseñas en cada generación', () => {
+  it('genera 12 caracteres que cumplen la política de contraseñas en cada generación', () => {
     for (let i = 0; i < 200; i++) {
-      expect(generarPasswordTemporal()).toMatch(PASSWORD_POLICY_REGEX);
+      const clave = generarPasswordTemporal();
+      expect(clave).toHaveLength(12);
+      expect(clave).toMatch(PASSWORD_POLICY_REGEX);
     }
   });
 

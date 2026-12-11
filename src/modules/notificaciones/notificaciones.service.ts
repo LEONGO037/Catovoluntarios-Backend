@@ -246,17 +246,19 @@ export class NotificacionesService {
     semestre: string;
     passwordTemporal: string;
     observado?: boolean;
-  }): Promise<{ notificado: boolean; correoEnviado: boolean }> {
-    await this.users.update(datos.userId, { debeCambiarPassword: true });
+  }): Promise<{ notificado: boolean; correoEnviado: boolean; yaEnviadas?: boolean }> {
+    const usuarioExistente = this.users.findOne
+      ? await this.users.findOne({
+          where: { id: datos.userId },
+          select: { id: true, credencialesEnviadasEn: true },
+        })
+      : null;
 
-    await this.notificaciones.insert({
-      userId: datos.userId,
-      semestre: datos.semestre,
-      titulo: '¡Bienvenido/a a Catovoluntarios UCB!',
-      mensaje: `Tu cuenta de Catovoluntario fue habilitada para la gestión ${datos.semestre}. Revisa tu correo para ver tu contraseña temporal y cámbiala en tu primer ingreso.`,
-      tipo: 'ALTA_CATOVOLUNTARIO',
-      enlaceDestino: '/portal-voluntario',
-    });
+    if (usuarioExistente?.credencialesEnviadasEn) {
+      return { notificado: false, correoEnviado: false, yaEnviadas: true };
+    }
+
+    await this.users.update(datos.userId, { debeCambiarPassword: true });
 
     const correoEnviado = this.mailService
       ? await this.mailService.sendBienvenidaVoluntarioEmail({
@@ -266,6 +268,21 @@ export class NotificacionesService {
           observado: datos.observado,
         })
       : false;
+
+    if (correoEnviado) {
+      await this.users.update(datos.userId, {
+        credencialesEnviadasEn: new Date(),
+      });
+    }
+
+    await this.notificaciones.insert({
+      userId: datos.userId,
+      semestre: datos.semestre,
+      titulo: '¡Bienvenido/a a Catovoluntarios UCB!',
+      mensaje: `Tu cuenta de Catovoluntario fue habilitada para la gestión ${datos.semestre}. Revisa tu correo para ver tu contraseña temporal y cámbiala en tu primer ingreso.`,
+      tipo: 'ALTA_CATOVOLUNTARIO',
+      enlaceDestino: '/portal-voluntario',
+    });
 
     return { notificado: true, correoEnviado };
   }

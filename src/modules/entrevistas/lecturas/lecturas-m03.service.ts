@@ -45,6 +45,7 @@ export interface CuentaPostulante {
   email: string;
   nombres: string;
   rol: string;
+  credencialesEnviadasEn?: Date | null;
 }
 
 interface FilaPostulante {
@@ -288,8 +289,9 @@ export class LecturasM03Service {
       email: string;
       nombres: string;
       rol: string;
+      credenciales_enviadas_en: Date | string | null;
     }[] = await this.dataSource.query(
-      `SELECT u.id AS user_id, u.email, u.nombres, u.rol::text AS rol
+      `SELECT u.id AS user_id, u.email, u.nombres, u.rol::text AS rol, u.credenciales_enviadas_en
            FROM postulaciones p
            JOIN usuarios u ON u.id = p.user_id
           WHERE p.id = $1`,
@@ -304,6 +306,9 @@ export class LecturasM03Service {
       email: f.email,
       nombres: f.nombres,
       rol: f.rol,
+      credencialesEnviadasEn: f.credenciales_enviadas_en
+        ? new Date(f.credenciales_enviadas_en)
+        : null,
     };
   }
 }

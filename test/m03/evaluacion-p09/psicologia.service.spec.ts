@@ -202,6 +202,7 @@ describe('Alta del Catovoluntario al guardar el dictamen (unitarias)', () => {
       );
       const [userId, clave] = users.setTemporalPassword.mock.calls[0];
       expect(userId).toBe(4);
+      expect(clave).toHaveLength(12);
       expect(clave).toMatch(PASSWORD_POLICY_REGEX);
       expect(notificaciones.altaCatovoluntarioAprobada).toHaveBeenCalledWith({
         userId: 4,
@@ -223,7 +224,7 @@ describe('Alta del Catovoluntario al guardar el dictamen (unitarias)', () => {
     },
   );
 
-  it('Rechazado no otorga acceso de voluntario ni notifica', async () => {
+  it('Rechazado bloquea la cuenta (activo=false) y no otorga acceso de voluntario ni notifica', async () => {
     const { servicio, manager, users, notificaciones } = crearPsicologia();
 
     const { alta } = await servicio.guardarInforme(
@@ -233,7 +234,14 @@ describe('Alta del Catovoluntario al guardar el dictamen (unitarias)', () => {
       archivo('pdf'),
     );
 
-    expect(manager.query).not.toHaveBeenCalled();
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('SET activo = false'),
+      [4, ['POSTULANTE', 'INTERESADO']],
+    );
+    expect(manager.query).not.toHaveBeenCalledWith(
+      expect.stringContaining("SET rol = 'VOLUNTARIO'"),
+      expect.anything(),
+    );
     expect(users.setTemporalPassword).not.toHaveBeenCalled();
     expect(notificaciones.altaCatovoluntarioAprobada).not.toHaveBeenCalled();
     expect(alta).toBe('NO_APLICA');
@@ -260,6 +268,25 @@ describe('Alta del Catovoluntario al guardar el dictamen (unitarias)', () => {
     );
     expect(evaluaciones.update).not.toHaveBeenCalled();
     expect(alta).toBe('PENDIENTE_NOTIFICACION');
+  });
+
+  it('si el correo no se envía (correoEnviado=false), deja el alta pendiente para reintento', async () => {
+    const { servicio, notificaciones, evaluaciones } = crearPsicologia();
+    notificaciones.altaCatovoluntarioAprobada.mockResolvedValue({
+      notificado: true,
+      correoEnviado: false,
+    });
+
+    const { alta, evaluacion } = await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: OBSERVADO },
+      archivo('pdf'),
+    );
+
+    expect(evaluaciones.update).not.toHaveBeenCalled();
+    expect(alta).toBe('PENDIENTE_NOTIFICACION');
+    expect(evaluacion.altaNotificada).toBe(false);
   });
 
   it('volver a guardar con el alta pendiente reintenta el envío', async () => {
@@ -308,6 +335,33 @@ describe('Alta del Catovoluntario al guardar el dictamen (unitarias)', () => {
 
     expect(users.setTemporalPassword).not.toHaveBeenCalled();
     expect(notificaciones.altaCatovoluntarioAprobada).not.toHaveBeenCalled();
+    expect(alta).toBe('YA_NOTIFICADA');
+  });
+
+  it('si el usuario ya tiene credencialesEnviadasEn registradas, no reenvía ni sobreescribe clave', async () => {
+    const { servicio, lecturas, users, notificaciones, evaluaciones } =
+      crearPsicologia();
+    const fechaPrevia = new Date('2026-12-01T12:00:00Z');
+    lecturas.obtenerCuentaPostulante.mockResolvedValue({
+      userId: 4,
+      email: 'p@example.com',
+      nombres: 'Postulante',
+      rol: 'VOLUNTARIO',
+      credencialesEnviadasEn: fechaPrevia,
+    });
+
+    const { alta } = await servicio.guardarInforme(
+      ADMIN,
+      10,
+      { dictamen: APROBADO },
+      archivo('pdf'),
+    );
+
+    expect(users.setTemporalPassword).not.toHaveBeenCalled();
+    expect(notificaciones.altaCatovoluntarioAprobada).not.toHaveBeenCalled();
+    expect(evaluaciones.update).toHaveBeenCalledWith(30, {
+      altaNotificadaEn: fechaPrevia,
+    });
     expect(alta).toBe('YA_NOTIFICADA');
   });
 

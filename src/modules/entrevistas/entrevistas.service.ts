@@ -34,6 +34,7 @@ import {
 } from './dtos/ficha-entrevista.dto';
 import { EntrevistaEntity } from './entities/entrevista.entity';
 import {
+  DictamenEntrevista,
   ESTADOS_QUE_OCUPAN_FRANJA,
   ESTADOS_REASIGNABLES,
   EstadoCitaEntrevista,
@@ -76,6 +77,8 @@ const MS_SEMANA = 7 * 24 * 60 * 60 * 1000;
 const ESTADOS_LISTADO_FICHAS = [
   EstadoCitaEntrevista.PROGRAMADA,
   EstadoCitaEntrevista.ASISTIO,
+  EstadoCitaEntrevista.NO_ASISTIO,
+  EstadoCitaEntrevista.REPROGRAMADA,
 ];
 
 const ETIQUETA_ESTADO: Record<EstadoCitaEntrevista, string> = {
@@ -500,7 +503,7 @@ export class EntrevistasService {
     const gestion = (await this.lecturas.resolverGestion(semestre)).codigo;
     const candidatas = await this.entrevistas.find({
       where: { estado: In(ESTADOS_LISTADO_FICHAS) },
-      order: { fechaHoraProgramada: 'DESC', id: 'DESC' },
+      order: { fechaHoraProgramada: 'ASC', id: 'ASC' },
     });
     const { citas, postulantes } = await this.deLaGestion(candidatas, gestion);
     const vistas = await this.aVistas(citas, usuario, postulantes);
@@ -587,7 +590,22 @@ export class EntrevistasService {
     const entrevista = await this.buscar(id);
     await this.aplicarFicha(usuario, entrevista, dto);
     entrevista.fichaFinalizadaEn = new Date();
-    return this.aDetalle(await this.entrevistas.save(entrevista), usuario);
+    const guardada = await this.entrevistas.save(entrevista);
+
+    if (
+      guardada.dictamen === DictamenEntrevista.NO_RECOMENDADO &&
+      typeof this.dataSource?.query === 'function'
+    ) {
+      await this.dataSource.query(
+        `UPDATE usuarios
+            SET activo = false, updated_at = now()
+          WHERE id = (SELECT user_id FROM postulaciones WHERE id = $1)
+            AND rol::text IN ('POSTULANTE', 'INTERESADO')`,
+        [guardada.postulacionId],
+      );
+    }
+
+    return this.aDetalle(guardada, usuario);
   }
 
   /** Proyectos Receptores activos de la gestión (selector "Proyecto Sugerido"). */

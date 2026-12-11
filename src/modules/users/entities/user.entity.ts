@@ -65,6 +65,9 @@ export class UserEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 150, nullable: true })
   carrera?: string;
 
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  cargo?: string;
+
   @Column({ type: 'varchar', length: 20, name: 'semestre_ingreso', nullable: true })
   semestreIngreso?: string;
 
@@ -73,6 +76,13 @@ export class UserEntity extends BaseEntity {
 
   @Column({ type: 'boolean', default: false, name: 'debe_cambiar_password' })
   debeCambiarPassword: boolean;
+
+  @Column({
+    type: 'timestamp with time zone',
+    nullable: true,
+    name: 'credenciales_enviadas_en',
+  })
+  credencialesEnviadasEn?: Date | null;
 
   // Campos específicos de liderazgo semestral (M02 - P-06B)
   @Column({ type: 'boolean', default: false, name: 'es_catolider_vigente' })

@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { Role } from '../../../common/enums/role.enum';
+import { UsersService } from '../../users/users.service';
 
 export interface JwtPayload {
   sub: number;
@@ -14,7 +15,10 @@ export interface JwtPayload {
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly usersService: UsersService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -28,12 +32,21 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!payload || !payload.sub) {
       throw new UnauthorizedException('Token de acceso inválido o expirado');
     }
+    const user = await this.usersService.findById(payload.sub);
+    if (
+      !user ||
+      !user.activo ||
+      user.rol === Role.POSTULANTE ||
+      (user.rol as string) === 'INTERESADO'
+    ) {
+      throw new UnauthorizedException('Tu cuenta no tiene acceso habilitado al sistema');
+    }
     return {
-      id: payload.sub,
-      email: payload.email,
-      rol: payload.rol,
-      nombres: payload.nombres,
-      ci: payload.ci,
+      id: user.id,
+      email: user.email,
+      rol: user.rol,
+      nombres: `${user.nombres} ${user.primerApellido}`,
+      ci: user.ci,
     };
   }
 }
