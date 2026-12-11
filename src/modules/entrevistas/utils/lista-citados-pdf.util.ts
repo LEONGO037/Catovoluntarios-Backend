@@ -10,135 +10,82 @@ export interface FilaCitado {
 export interface DatosListaCitados {
   gestion: string;
   numeroDia: number;
-  /** YYYY-MM-DD */
   fecha: string;
-  horaInicio: string; // HH:mm
-  horaFin: string; // HH:mm
+  horaInicio: string;
+  horaFin: string;
   citados: FilaCitado[];
-  /** Para el pie "Generado el …"; inyectable en pruebas. */
   generadoEn?: Date;
 }
 
 const MARGEN = 40;
-const ALTO_FILA = 22;
-/** Columnas: N°, Nombre, CI, Carrera, Teléfono, Firma (anchos en puntos, A4 vertical = 515 útiles). */
-const COLUMNAS: { titulo: string; ancho: number }[] = [
-  { titulo: 'N°', ancho: 25 },
-  { titulo: 'Nombre completo', ancho: 150 },
-  { titulo: 'CI', ancho: 65 },
-  { titulo: 'Carrera', ancho: 110 },
-  { titulo: 'Teléfono', ancho: 65 },
-  { titulo: 'Firma', ancho: 100 },
+const AZUL = '#004077';
+const AMARILLO = '#FFCC00';
+const COLUMNAS = [
+  { titulo: 'N°', ancho: 30 },
+  { titulo: 'Nombre completo', ancho: 245 },
+  { titulo: 'CI/Pasaporte', ancho: 130 },
+  { titulo: 'Teléfono', ancho: 110 },
 ];
+const ANCHO = COLUMNAS.reduce((s, c) => s + c.ancho, 0);
 
-function fechaLegible(fecha: string): string {
-  const [anio, mes, dia] = fecha.split('-');
-  return `${dia}/${mes}/${anio}`;
-}
-
-function recortar(texto: string, max: number): string {
-  return texto.length > max ? `${texto.slice(0, max - 1)}…` : texto;
-}
-
-/** Lista de citados de un día psicológico (P-09), como PDF en memoria. */
-export function generarListaCitadosPdf(
-  datos: DatosListaCitados,
-): Promise<Buffer> {
+/** Lista imprimible con identidad visual del programa, sin carrera ni firma. */
+export function generarListaCitadosPdf(datos: DatosListaCitados): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({
-      size: 'A4',
-      margin: MARGEN,
-      info: { Title: 'Lista de citados' },
-    });
+    const doc = new PDFDocument({ size: 'A4', margin: MARGEN, info: { Title: 'Citados a evaluación psicológica' } });
     const partes: Buffer[] = [];
     doc.on('data', (parte: Buffer) => partes.push(parte));
     doc.on('end', () => resolve(Buffer.concat(partes)));
     doc.on('error', reject);
+    let pagina = 0;
+    const fecha = datos.fecha.split('-').reverse().join('/');
+    const generado = new Intl.DateTimeFormat('es-BO', {
+      timeZone: 'America/La_Paz', dateStyle: 'short', timeStyle: 'short',
+    }).format(datos.generadoEn ?? new Date());
 
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(14)
-      .text('Catovoluntarios UCB — Evaluación Psicológica', {
-        align: 'center',
-      });
-    doc.moveDown(0.3);
-    doc
-      .font('Helvetica')
-      .fontSize(11)
-      .text(
-        `Gestión ${datos.gestion} · Día ${datos.numeroDia}: ${fechaLegible(datos.fecha)} · ${datos.horaInicio} a ${datos.horaFin}`,
-        { align: 'center' },
-      );
-    doc.moveDown(0.3);
-    doc
-      .fontSize(10)
-      .text(`Total de citados: ${datos.citados.length}`, { align: 'center' });
-    doc.moveDown(1);
-
-    const dibujarEncabezado = (y: number): void => {
+    function encabezado() {
+      pagina++;
+      // Distintivo vectorial del programa usado por PublicNavbar: corazón azul sobre amarillo.
+      doc.roundedRect(MARGEN, 36, 44, 44, 10).fill(AMARILLO);
+      doc.save().translate(MARGEN + 10, 47).scale(1);
+      doc.path('M20.84 4.61 C19.72 3.49 18.2 2.86 16.62 2.86 C15.04 2.86 13.52 3.49 12.4 4.61 L12 5.01 L11.6 4.61 C9.27 2.28 5.49 2.28 3.16 4.61 C0.83 6.94 0.83 10.72 3.16 13.05 L12 21.89 L20.84 13.05 C23.17 10.72 23.17 6.94 20.84 4.61 Z').fill(AZUL);
+      doc.restore();
+      doc.font('Helvetica-Bold').fontSize(17).fillColor(AZUL).text('CATOVOLUNTARIOS', 96, 40);
+      doc.font('Helvetica').fontSize(9).fillColor('#526578').text('UCB · Pastoral Universitaria · La Paz', 96, 62);
+      doc.rect(MARGEN, 93, ANCHO, 3).fill(AMARILLO);
+      doc.font('Helvetica-Bold').fontSize(18).fillColor(AZUL).text('Citados a evaluación psicológica', MARGEN, 110);
+      doc.font('Helvetica').fontSize(10).fillColor('#334155')
+        .text('Gestión ' + datos.gestion + ' · Día ' + datos.numeroDia + ' · ' + fecha, MARGEN, 138)
+        .text('Horario: ' + datos.horaInicio + ' a ' + datos.horaFin + '   |   Total de citados: ' + datos.citados.length, MARGEN, 155);
+      doc.fontSize(8).fillColor('#64748B').text('Generado el ' + generado + ' (La Paz)', MARGEN, doc.page.height - 32, { lineBreak: false });
+      doc.text('Página ' + pagina, 470, doc.page.height - 32, { lineBreak: false });
       let x = MARGEN;
-      doc.font('Helvetica-Bold').fontSize(9);
-      COLUMNAS.forEach((c) => {
-        doc.rect(x, y, c.ancho, ALTO_FILA).stroke();
-        doc.text(c.titulo, x + 4, y + 7, {
-          width: c.ancho - 8,
-          lineBreak: false,
-        });
-        x += c.ancho;
-      });
-    };
-
-    let y = doc.y;
-    dibujarEncabezado(y);
-    y += ALTO_FILA;
-    doc.font('Helvetica').fontSize(9);
-
-    datos.citados.forEach((c, i) => {
-      if (y + ALTO_FILA > doc.page.height - MARGEN - 20) {
-        doc.addPage();
-        y = MARGEN;
-        dibujarEncabezado(y);
-        y += ALTO_FILA;
-        doc.font('Helvetica').fontSize(9);
-      }
-      const valores = [
-        String(i + 1),
-        recortar(c.nombreCompleto, 34),
-        c.ci,
-        recortar(c.carrera, 24),
-        c.contacto ?? '—',
-        '',
-      ];
-      let x = MARGEN;
-      COLUMNAS.forEach((col, k) => {
-        doc.rect(x, y, col.ancho, ALTO_FILA).stroke();
-        doc.text(valores[k], x + 4, y + 7, {
-          width: col.ancho - 8,
-          lineBreak: false,
-        });
+      doc.rect(MARGEN, 181, ANCHO, 28).fill(AZUL);
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('#FFFFFF');
+      for (const col of COLUMNAS) {
+        doc.text(col.titulo, x + 8, 190, { width: col.ancho - 16, lineBreak: false });
         x += col.ancho;
-      });
-      y += ALTO_FILA;
-    });
-
-    if (datos.citados.length === 0) {
-      doc.text('No hay postulantes citados para este día.', MARGEN, y + 10);
+      }
+      return 209;
     }
 
-    const generado = (datos.generadoEn ?? new Date())
-      .toISOString()
-      .slice(0, 16)
-      .replace('T', ' ');
-    doc
-      .fontSize(8)
-      .text(
-        `Generado el ${generado} UTC`,
-        MARGEN,
-        doc.page.height - MARGEN - 10,
-        {
-          lineBreak: false,
-        },
-      );
+    let y = encabezado();
+    for (const [i, c] of datos.citados.entries()) {
+      const valores = [String(i + 1), c.nombreCompleto, c.ci, c.contacto ?? '—'];
+      doc.font('Helvetica').fontSize(10);
+      const alto = Math.max(32, ...valores.map((v, k) =>
+        doc.heightOfString(v, { width: COLUMNAS[k].ancho - 16 }) + 18));
+      if (y + alto > doc.page.height - 58) { doc.addPage(); y = encabezado(); }
+      doc.rect(MARGEN, y, ANCHO, alto).fill(i % 2 === 0 ? '#F4F7FA' : '#FFFFFF');
+      doc.font('Helvetica').fontSize(10).fillColor('#243746');
+      let x = MARGEN;
+      COLUMNAS.forEach((col, k) => {
+        doc.text(valores[k], x + 8, y + 9, { width: col.ancho - 16 });
+        x += col.ancho;
+      });
+      doc.moveTo(MARGEN, y + alto).lineTo(MARGEN + ANCHO, y + alto).lineWidth(0.5).strokeColor('#DFE7EF').stroke();
+      y += alto;
+    }
+    if (!datos.citados.length) doc.font('Helvetica').fontSize(11).fillColor('#64748B').text('No hay postulantes citados para este día.', MARGEN + 12, y + 20);
     doc.end();
   });
 }
