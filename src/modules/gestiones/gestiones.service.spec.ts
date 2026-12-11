@@ -82,4 +82,47 @@ describe('GestionesService - candado de ubicación y opciones', () => {
       '1/2026': true,
     });
   });
+
+  it('cerrarConvocatoria y reabrirConvocatoria alternan el estado y habilitan de inmediato aunque hubiera vencido la fecha fin', async () => {
+    const cerrada = await service.cerrarConvocatoria(1);
+    expect(cerrada.convocatoriaActiva).toBe(false);
+
+    const estadoCerrado = await service.obtenerConvocatoriaActual();
+    expect(estadoCerrado.abierta).toBe(false);
+    expect(estadoCerrado.mensaje).toMatch(/Pastoral/i);
+
+    semestres[0].fechaFinConvocatoria = '2020-01-01';
+    const reabierta = await service.reabrirConvocatoria(1);
+    expect(reabierta.convocatoriaActiva).toBe(true);
+    expect(reabierta.fechaFinConvocatoria).toBeNull();
+
+    const estadoAbierto = await service.obtenerConvocatoriaActual();
+    expect(estadoAbierto.abierta).toBe(true);
+  });
+
+  it('obtenerConvocatoriaActual no salta a otra gestión inactiva si la gestión activa está cerrada', async () => {
+    semestres[0].convocatoriaActiva = false;
+    semestres[1].convocatoriaActiva = true;
+    semestres[1].fechaInicioConvocatoria = null;
+    semestres[1].fechaFinConvocatoria = null;
+
+    const estado = await service.obtenerConvocatoriaActual();
+    expect(estado.abierta).toBe(false);
+    expect(estado.codigo).toBe('2/2026');
+  });
+
+  it('cierra automáticamente en BD la convocatoria cuando pasa la fecha límite', async () => {
+    semestres[0].convocatoriaActiva = true;
+    semestres[0].fechaFinConvocatoria = '2020-01-01';
+
+    const cerradas = await service.cerrarConvocatoriasVencidas();
+    expect(cerradas).toBe(1);
+    expect(semestres[0].convocatoriaActiva).toBe(false);
+    expect(semestreRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1, convocatoriaActiva: false }),
+    );
+
+    const estado = await service.obtenerConvocatoriaActual();
+    expect(estado.abierta).toBe(false);
+  });
 });

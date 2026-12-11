@@ -2,7 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -19,15 +22,77 @@ export interface ConvocatoriaActualResponse {
   mensaje: string;
 }
 
+const INTERVALO_CIERRE_AUTOMATICO_MS = 5 * 60 * 1000;
+
 @Injectable()
-export class GestionesService {
+export class GestionesService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(GestionesService.name);
+  private temporizadorCierre: ReturnType<typeof setInterval> | null = null;
+
   constructor(
     @InjectRepository(SemestreEntity)
     private readonly semestreRepo: Repository<SemestreEntity>,
     private readonly dataSource: DataSource,
   ) {}
 
+  onModuleInit(): void {
+    void this.cerrarConvocatoriasVencidas().catch((error) => {
+      this.logger.error(
+        `Error al verificar convocatorias vencidas al iniciar: ${(error as Error)?.message ?? error}`,
+      );
+    });
+    this.temporizadorCierre = setInterval(() => {
+      void this.cerrarConvocatoriasVencidas().catch((error) => {
+        this.logger.error(
+          `Error en cierre automático de convocatorias: ${(error as Error)?.message ?? error}`,
+        );
+      });
+    }, INTERVALO_CIERRE_AUTOMATICO_MS);
+    this.temporizadorCierre.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.temporizadorCierre) {
+      clearInterval(this.temporizadorCierre);
+      this.temporizadorCierre = null;
+    }
+  }
+
+  /** Fecha actual (YYYY-MM-DD) en zona horaria de Bolivia (America/La_Paz). */
+  private obtenerFechaHoyLocal(): string {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/La_Paz',
+    }).format(new Date());
+  }
+
+  /**
+   * Cierra automáticamente en BD cualquier convocatoria cuya fecha límite ya pasó.
+   */
+  async cerrarConvocatoriasVencidas(): Promise<number> {
+    const hoy = this.obtenerFechaHoyLocal();
+    const gestiones = await this.semestreRepo.find();
+    const vencidas = gestiones.filter(
+      (g) =>
+        g.convocatoriaActiva &&
+        Boolean(g.fechaFinConvocatoria) &&
+        hoy > String(g.fechaFinConvocatoria).slice(0, 10),
+    );
+
+    if (!vencidas.length) return 0;
+
+    for (const gestion of vencidas) {
+      gestion.convocatoriaActiva = false;
+      await this.semestreRepo.save(gestion);
+      this.logger.log(
+        `Convocatoria de Gestión ${gestion.codigo} cerrada automáticamente (fecha límite: ${String(gestion.fechaFinConvocatoria).slice(0, 10)}).`,
+      );
+    }
+
+    return vencidas.length;
+  }
+
   async listar(): Promise<SemestreEntity[]> {
+    await this.cerrarConvocatoriasVencidas();
     return this.semestreRepo.find({
       order: { fechaInicio: 'DESC', id: 'DESC' },
     });
@@ -79,27 +144,31 @@ export class GestionesService {
   }
 
   async obtenerConvocatoriaActual(): Promise<ConvocatoriaActualResponse> {
-    const hoy = new Date().toISOString().slice(0, 10);
+    await this.cerrarConvocatoriasVencidas();
+    const hoy = this.obtenerFechaHoyLocal();
 
-    // Prioriza la gestión marcada como activa, o busca cualquier gestión con convocatoria_activa = true
     const gestiones = await this.semestreRepo.find({
       order: { activo: 'DESC', fechaInicio: 'DESC' },
     });
 
+    // Si existe una gestión marcada como activa, manda su estado de convocatoria
+    // (así al cerrarla manualmente no salta a otra gestión inactiva).
+    const gestionActiva = gestiones.find((g) => g.activo) ?? null;
     const candidata =
-      gestiones.find((g) => g.activo && g.convocatoriaActiva) ??
-      gestiones.find((g) => g.convocatoriaActiva);
+      gestionActiva ??
+      gestiones.find((g) => g.convocatoriaActiva) ??
+      gestiones[0] ??
+      null;
 
-    if (!candidata) {
-      const gestionActiva = gestiones.find((g) => g.activo) ?? gestiones[0] ?? null;
+    if (!candidata || !candidata.convocatoriaActiva) {
       return {
         abierta: false,
-        codigo: gestionActiva?.codigo ?? null,
-        nombre: gestionActiva?.nombre ?? null,
-        fechaInicioConvocatoria: gestionActiva?.fechaInicioConvocatoria ?? null,
-        fechaFinConvocatoria: gestionActiva?.fechaFinConvocatoria ?? null,
+        codigo: candidata?.codigo ?? null,
+        nombre: candidata?.nombre ?? null,
+        fechaInicioConvocatoria: candidata?.fechaInicioConvocatoria ?? null,
+        fechaFinConvocatoria: candidata?.fechaFinConvocatoria ?? null,
         mensaje:
-          'Actualmente no existe una convocatoria abierta para postulación. Te invitamos a estar atento a los comunicados oficiales de Pastoral Universitaria UCB.',
+          'Se cerraron las postulaciones por este periodo. Quédate atento a nuestras redes y canales oficiales para la próxima convocatoria, o acércate a hablar con Pastoral Universitaria UCB si deseas más información.',
       };
     }
 
@@ -113,7 +182,7 @@ export class GestionesService {
         nombre: candidata.nombre,
         fechaInicioConvocatoria: inicio,
         fechaFinConvocatoria: fin,
-        mensaje: `La convocatoria para la Gestión ${candidata.codigo} iniciará el ${inicio}.`,
+        mensaje: `Las postulaciones para la Gestión ${candidata.codigo} aún no están abiertas (inician el ${inicio}). Quédate atento para esa fecha o acércate a hablar con Pastoral Universitaria UCB.`,
       };
     }
 
@@ -124,7 +193,7 @@ export class GestionesService {
         nombre: candidata.nombre,
         fechaInicioConvocatoria: inicio,
         fechaFinConvocatoria: fin,
-        mensaje: `El periodo de postulación para la Gestión ${candidata.codigo} cerró el ${fin}.`,
+        mensaje: `Se cerraron las postulaciones para la Gestión ${candidata.codigo} (el plazo finalizó el ${fin}). Quédate atento para la próxima convocatoria o acércate a hablar con Pastoral Universitaria UCB.`,
       };
     }
 
@@ -247,6 +316,32 @@ export class GestionesService {
       throw new NotFoundException(`No se encontró la gestión con id ${id}`);
     }
     gestion.ubicacionFinalizada = false;
+    return this.semestreRepo.save(gestion);
+  }
+
+  async cerrarConvocatoria(id: number): Promise<SemestreEntity> {
+    const gestion = await this.semestreRepo.findOne({ where: { id } });
+    if (!gestion) {
+      throw new NotFoundException(`No se encontró la gestión con id ${id}`);
+    }
+    gestion.convocatoriaActiva = false;
+    return this.semestreRepo.save(gestion);
+  }
+
+  async reabrirConvocatoria(id: number): Promise<SemestreEntity> {
+    const gestion = await this.semestreRepo.findOne({ where: { id } });
+    if (!gestion) {
+      throw new NotFoundException(`No se encontró la gestión con id ${id}`);
+    }
+    const hoy = this.obtenerFechaHoyLocal();
+    gestion.convocatoriaActiva = true;
+    // Si la fecha de cierre ya pasó o la de inicio aún no llegó, las ajustamos para que quede abierta de inmediato.
+    if (gestion.fechaInicioConvocatoria && hoy < gestion.fechaInicioConvocatoria) {
+      gestion.fechaInicioConvocatoria = hoy;
+    }
+    if (gestion.fechaFinConvocatoria && hoy > gestion.fechaFinConvocatoria) {
+      gestion.fechaFinConvocatoria = null;
+    }
     return this.semestreRepo.save(gestion);
   }
 

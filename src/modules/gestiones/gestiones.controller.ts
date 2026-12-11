@@ -87,4 +87,16 @@ export class GestionesController {
   reabrirUbicacion(@Param('id', ParseIntPipe) id: number) {
     return this.gestionesService.reabrirUbicacion(id);
   }
+
+  @Post(':id/cerrar-convocatoria')
+  @Roles(Role.ADMIN_PASTORAL)
+  cerrarConvocatoria(@Param('id', ParseIntPipe) id: number) {
+    return this.gestionesService.cerrarConvocatoria(id);
+  }
+
+  @Post(':id/reabrir-convocatoria')
+  @Roles(Role.ADMIN_PASTORAL)
+  reabrirConvocatoria(@Param('id', ParseIntPipe) id: number) {
+    return this.gestionesService.reabrirConvocatoria(id);
+  }
 }
