@@ -55,6 +55,29 @@ describe('EntrevistasService.entrevistar — botón "Entrevistar" (unitarias)', 
     await expect(servicio.entrevistar(CATOLIDER_UNO, 7)).resolves.toBeDefined();
   });
 
+  it.each([ADMIN, CATOLIDER_DOS])(
+    'permite iniciar una cita programada con una asignación previa ($rol)',
+    async (usuario) => {
+      const { servicio, manager } = crearContexto();
+      manager.findOne.mockResolvedValue(
+        crearEntrevista({
+          estado: EstadoCitaEntrevista.PROGRAMADA,
+          catoliderId: CATOLIDER_UNO.id,
+        }),
+      );
+
+      const detalle = await servicio.entrevistar(usuario, 7);
+
+      expect(manager.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          catoliderId: usuario.id,
+          estado: EstadoCitaEntrevista.ASISTIO,
+        }),
+      );
+      expect(detalle.cita.puedeEditarFicha).toBe(true);
+    },
+  );
+
   it('una cita marcada Asistió sin entrevistador todavía puede tomarse', async () => {
     const { servicio, manager } = crearContexto();
     manager.findOne.mockResolvedValue(

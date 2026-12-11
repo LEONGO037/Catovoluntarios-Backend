@@ -544,7 +544,10 @@ export class EntrevistasService {
           `La cita está «${ETIQUETA_ESTADO[entrevista.estado]}»; reprográmala antes de entrevistar`,
         );
       }
+      // Una asignación previa en una cita programada no implica que ya se inició.
+      // Solo protegemos al entrevistador que tiene una entrevista en curso.
       if (
+        entrevista.estado === EstadoCitaEntrevista.ASISTIO &&
         entrevista.catoliderId !== null &&
         entrevista.catoliderId !== usuario.id
       ) {
