@@ -108,7 +108,7 @@ export class AsistenciaController {
     );
   }
 
-  /** Encargado del Proyecto Receptor: asistencia de su centro en modo solo lectura. */
+  /** Encargado del Proyecto Receptor: consulta y aprueba/observa las jornadas de su centro. */
   @Get('receptor')
   @Roles(Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO)
   receptor(@GetUser() user: RequestUser, @Query() filtro: FiltroMesDto) {
@@ -117,7 +117,7 @@ export class AsistenciaController {
   }
 
   @Patch(':id/aprobar')
-  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO)
   aprobar(
     @GetUser() user: RequestUser,
     @Param('id', ParseIntPipe) id: number,

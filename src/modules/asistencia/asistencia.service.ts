@@ -487,6 +487,11 @@ export class AsistenciaService {
   }
 
   async aprobar(user: RequestUser, id: number, dto: AprobarAsistenciaDto) {
+    if ((user.rol as Role) === Role.CATOLIDER) {
+      throw new ForbiddenException(
+        'La aprobación u observación de horas corresponde al encargado externo del proyecto.',
+      );
+    }
     const registro = await this.registros.findOne({
       where: { id },
       relations: { asignacion: true },
