@@ -49,7 +49,7 @@ export class CierreSemestralController {
     @Query('semestre') semestre?: string,
   ) {
     const plantilla = await this.semaforos.generarPlantillaCertificado(usuarioId, semestre, proyectoId);
-    return new StreamableFile(await crearCertificadoWord(plantilla.textoPreformateadoCopiar), {
+    return new StreamableFile(await crearCertificadoWord(plantilla), {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       disposition: 'attachment; filename="certificado-ucb-' + usuarioId + '.docx"',
     });
@@ -89,9 +89,35 @@ export class CierreSemestralController {
     return this.semaforos.listarFeedbackProyectos(filtro.semestre);
   }
 
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
+  @Get('podio/postulaciones')
+  obtenerPostulacionesPremio(
+    @CurrentUser() user: UsuarioM07,
+    @Query() filtro: FiltroGestionDto,
+  ) {
+    return this.semaforos.obtenerPostulacionesPremio(user, filtro.semestre);
+  }
+
+  @Roles(Role.CATOLIDER)
+  @Post('podio/postular')
+  postularVoluntario(
+    @CurrentUser() user: UsuarioM07,
+    @Body() body: { idUsuario: number; proyectoId: number; semestre: string; postulado: boolean },
+  ) {
+    return this.semaforos.postularVoluntarioPremio(user.id, body);
+  }
+
   @Roles(Role.ADMIN_PASTORAL)
   @Post('podio/premiar')
   premiar(@Body() dto: CreatePremioHistoricoDto) {
     return this.semaforos.confirmarPremioPodio(dto);
+  }
+
+  @Roles(Role.ADMIN_PASTORAL)
+  @Post('podio/descartar')
+  descartarPostulacion(
+    @Body() body: { idUsuario: number; semestre: string; observacion?: string },
+  ) {
+    return this.semaforos.descartarPostulacionPremio(body);
   }
 }

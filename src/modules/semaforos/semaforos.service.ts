@@ -3,8 +3,10 @@ import { GestionesService } from '../gestiones/gestiones.service';
 import {
   Injectable,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, FindOptionsWhere, Repository } from 'typeorm';
@@ -15,6 +17,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
   'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 import { ReporteSemaforoEntity } from './entities/reporte-semaforo.entity';
 import { PremioHistoricoEntity } from './entities/premio-historico.entity';
+import { PostulacionPremioEntity } from './entities/postulacion-premio.entity';
 import { EvaluacionProyectoEntity } from './entities/evaluacion-proyecto.entity';
 import { CertificadoFundacionEntity } from './entities/certificado-fundacion.entity';
 import { UserEntity } from '../users/entities/user.entity';
@@ -97,6 +100,9 @@ export class SemaforosService {
     private readonly storageService: StorageService,
     private readonly notificacionesService: NotificacionesService,
     private readonly gestiones: GestionesService,
+    @Optional()
+    @InjectRepository(PostulacionPremioEntity)
+    private readonly postulacionPremioRepo?: Repository<PostulacionPremioEntity>,
   ) {}
 
   // =========================================================================
@@ -127,10 +133,8 @@ export class SemaforosService {
       );
     }
 
-    // Normalizar color a formato Capitalized
-    const colorNormalizado =
-      dto.colorSemaforo.charAt(0).toUpperCase() +
-      dto.colorSemaforo.slice(1).toLowerCase();
+    // Normalizar color a MAYÚSCULAS según el enum de PostgreSQL (VERDE, AMARILLO, ROJO, MORADO)
+    const colorNormalizado = dto.colorSemaforo.trim().toUpperCase();
 
     const anio = dto.anio || 2026;
 
@@ -234,15 +238,31 @@ export class SemaforosService {
 
     const asignaciones = await this.asignacionRepo.find({
       where: { idProyecto: proyectoId, activo: true, ...(semestre ? { semestre } : {}) },
-      relations: { usuario: true, semaforos: true },
+      relations: { usuario: true, semaforos: true, asistencias: true },
     });
 
     const mesBusqueda = mes || 'Septiembre';
+    const indiceMes = MESES.indexOf(mesBusqueda.toLowerCase());
+
+    const normalizarColorUi = (raw?: string | null): string => {
+      if (!raw) return 'Verde';
+      const lower = raw.trim().toLowerCase();
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    };
 
     const items = asignaciones.map((asig) => {
       const reporteMes = asig.semaforos?.find(
         (s) => s.mes.toLowerCase() === mesBusqueda.toLowerCase() && s.anio === anio,
       );
+
+      const horasMes = (asig.asistencias || [])
+        .filter((ast) => {
+          if (ast.estadoAprobacion === EstadoAsistencia.OBSERVADO_CATOLIDER) return false;
+          if (!ast.fecha || indiceMes < 0) return false;
+          const [y, m] = String(ast.fecha).slice(0, 10).split('-').map(Number);
+          return y === anio && m === indiceMes + 1;
+        })
+        .reduce((acc, ast) => acc + (Number(ast.horasCalculadas) || 0), 0);
 
       return {
         idAsignacion: asig.id,
@@ -254,8 +274,8 @@ export class SemaforosService {
         carrera: asig.usuario?.carrera || 'Sin registrar',
         telefono: asig.usuario?.telefono || '',
         horarioComprometido: asig.horarioComprometido || 'Pendiente',
-        horasMesEstimadas: 0,
-        colorSemaforo: reporteMes?.colorSemaforo || 'Verde',
+        horasMesEstimadas: Number(horasMes.toFixed(2)),
+        colorSemaforo: normalizarColorUi(reporteMes?.colorSemaforo),
         observacionesDesempeno: reporteMes?.observacionesDesempeno || '',
         notificarAbandono: reporteMes?.notificarAbandono || false,
         reportado: !!reporteMes,
@@ -579,10 +599,253 @@ export class SemaforosService {
 
   async confirmarPremioPodio(dto: CreatePremioHistoricoDto) {
     if (!FORMATO_GESTION.test(dto.semestre)) throw new BadRequestException('Gestión inválida.');
-    const { rankingCompleto } = await this.obtenerRankingDestacados(dto.semestre);
-    const candidato = rankingCompleto.find(({ idUsuario }) => idUsuario === dto.idUsuario);
-    if (!candidato) throw new BadRequestException('El voluntario necesita un semáforo morado en esta gestión.');
-    return this.crearPremio({ ...dto, proyectoId: candidato.proyectoId });
+
+    const postulacion = this.postulacionPremioRepo
+      ? await this.postulacionPremioRepo.findOne({
+          where: { idUsuario: dto.idUsuario, semestre: dto.semestre },
+        })
+      : null;
+
+    let proyectoId = dto.proyectoId ?? postulacion?.proyectoId;
+    if (!postulacion) {
+      const { rankingCompleto } = await this.obtenerRankingDestacados(dto.semestre);
+      const candidato = rankingCompleto.find(({ idUsuario }) => idUsuario === dto.idUsuario);
+      if (!candidato) {
+        throw new BadRequestException(
+          'El voluntario debe estar postulado por su Catolíder o tener un semáforo morado en esta gestión.',
+        );
+      }
+      proyectoId = candidato.proyectoId;
+    }
+
+    const premio = await this.crearPremio({ ...dto, proyectoId });
+
+    if (postulacion && this.postulacionPremioRepo) {
+      postulacion.estado = 'OTORGADO';
+      await this.postulacionPremioRepo.save(postulacion);
+    }
+
+    return premio;
+  }
+
+  async obtenerPostulacionesPremio(
+    user: { id: number; rol: Role },
+    semestreParam?: string,
+  ) {
+    const semestre = semestreParam || (await this.gestionActual());
+    const [periodo, gestion] = semestre.split('/').map(Number);
+
+    const [asignaciones, premios, postulaciones, usuarioActual] = await Promise.all([
+      this.asignacionRepo.find({
+        where: { semestre, activo: true },
+        relations: { usuario: true, proyecto: true, semaforos: true, asistencias: true },
+        order: { id: 'DESC' },
+      }),
+      this.premioRepo.find({ where: { semestre }, order: { id: 'ASC' } }),
+      this.postulacionPremioRepo
+        ? this.postulacionPremioRepo.find({
+            where: { semestre },
+            relations: { postuladoPor: true },
+            order: { id: 'DESC' },
+          })
+        : Promise.resolve([]),
+      this.userRepo.findOne({ where: { id: user.id } }),
+    ]);
+
+    let asignacionesFiltradas = asignaciones;
+    if (user.rol === Role.CATOLIDER) {
+      const proyectosCatolider = await this.proyectoRepo.find({
+        where: [
+          { semestre, catolider_titular_id: user.id },
+          { semestre, catolider_aprendiz_id: user.id },
+        ],
+      });
+      const idsProyectos = new Set<number>(proyectosCatolider.map((p) => p.id));
+      if (usuarioActual?.proyectoReceptorAsignadoId) {
+        idsProyectos.add(usuarioActual.proyectoReceptorAsignadoId);
+      }
+      asignacionesFiltradas = asignaciones.filter((a) => idsProyectos.has(a.idProyecto));
+    }
+
+    const postulacionPorUsuario = new Map(postulaciones.map((p) => [p.idUsuario, p]));
+
+    const porUsuario = new Map<number, AsignacionUbicacionEntity[]>();
+    for (const asig of asignacionesFiltradas) {
+      const prev = porUsuario.get(asig.idUsuario) ?? [];
+      prev.push(asig);
+      porUsuario.set(asig.idUsuario, prev);
+    }
+
+    const filas = [...porUsuario.values()].flatMap((asigs) => {
+      const [reciente] = asigs;
+      const u = reciente.usuario;
+      if (!u) return [];
+      const informes = asigs
+        .flatMap((a) => a.semaforos ?? [])
+        .filter((r) => {
+          const mes = MESES.indexOf(r.mes.toLowerCase());
+          return (
+            r.anio === gestion &&
+            mes >= 0 &&
+            (mes < 6 ? 1 : 2) === periodo &&
+            PUNTOS_SEMAFORO.has(r.colorSemaforo.toLowerCase())
+          );
+        })
+        .sort((a, b) => MESES.indexOf(a.mes.toLowerCase()) - MESES.indexOf(b.mes.toLowerCase()));
+
+      const porMes = new Map<string, number[]>();
+      for (const reporte of informes) {
+        const mes = reporte.mes.toLowerCase();
+        const pts = porMes.get(mes) ?? [];
+        pts.push(PUNTOS_SEMAFORO.get(reporte.colorSemaforo.toLowerCase())!);
+        porMes.set(mes, pts);
+      }
+      const promedio = (arr: number[]) => arr.reduce((s, v) => s + v, 0) / arr.length;
+      const score = porMes.size ? Number(promedio([...porMes.values()].map(promedio)).toFixed(2)) : 0;
+
+      const horas = asigs
+        .flatMap((a) => this.asistenciasValidadas(a))
+        .reduce((s, ast) => s + Number(ast.horasCalculadas), 0);
+
+      const post = postulacionPorUsuario.get(u.id);
+      const premiosUsuario = premios
+        .filter((pr) => pr.idUsuario === u.id)
+        .map((pr) => pr.nombrePremio);
+
+      return [{
+        posicion: 0,
+        idUsuario: u.id,
+        nombreCompleto: [u.nombres, u.primerApellido, u.segundoApellido]
+          .filter(Boolean)
+          .join(' '),
+        ci: u.ci,
+        carrera: u.carrera || 'Carrera no registrada',
+        proyectoId: reciente.idProyecto,
+        proyecto: reciente.proyecto?.nombreProyecto || 'Proyecto Receptor',
+        horasSemestre: Number(horas.toFixed(2)),
+        score,
+        evaluacionesCount: porMes.size,
+        postulado: Boolean(post),
+        estadoPostulacion: post?.estado ?? null,
+        observacionDecision: post?.observacion ?? null,
+        postuladoPorNombre: post?.postuladoPor
+          ? `${post.postuladoPor.nombres} ${post.postuladoPor.primerApellido}`
+          : null,
+        premios: premiosUsuario,
+        historial: informes.map((r) => ({
+          mes: r.mes,
+          anio: r.anio,
+          color: r.colorSemaforo,
+          puntos: PUNTOS_SEMAFORO.get(r.colorSemaforo.toLowerCase()) ?? 0,
+          justificacion: r.observacionesDesempeno ?? '',
+        })),
+      }];
+    });
+
+    const filtradas =
+      user.rol === Role.ADMIN_PASTORAL
+        ? filas.filter((f) => f.postulado)
+        : filas;
+
+    filtradas.sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.horasSemestre - a.horasSemestre ||
+        a.nombreCompleto.localeCompare(b.nombreCompleto, 'es'),
+    );
+
+    const ordenadas = filtradas.map((item, idx) => ({
+      ...item,
+      posicion: idx + 1,
+    }));
+
+    return {
+      semestre,
+      formula: 'Promedio mensual del semáforo: Morado = 10, Verde = 7, Amarillo = 4, Rojo = 1.',
+      candidatos: ordenadas,
+    };
+  }
+
+  async postularVoluntarioPremio(
+    catoliderId: number,
+    dto: { idUsuario: number; proyectoId: number; semestre: string; postulado: boolean },
+  ) {
+    if (!this.postulacionPremioRepo) {
+      throw new BadRequestException('Repositorio de postulaciones a premio no disponible.');
+    }
+    if (!FORMATO_GESTION.test(dto.semestre)) {
+      throw new BadRequestException('Gestión inválida.');
+    }
+
+    const proyecto = await this.proyectoRepo.findOne({ where: { id: dto.proyectoId } });
+    const catolider = await this.userRepo.findOne({ where: { id: catoliderId } });
+    const esSuProyecto =
+      proyecto &&
+      (proyecto.catolider_titular_id === catoliderId ||
+        proyecto.catolider_aprendiz_id === catoliderId ||
+        catolider?.proyectoReceptorAsignadoId === proyecto.id);
+    if (!esSuProyecto) {
+      throw new ForbiddenException(
+        'Solo puedes postular a premio a voluntarios de tu propio proyecto.',
+      );
+    }
+
+    const existente = await this.postulacionPremioRepo.findOne({
+      where: { idUsuario: dto.idUsuario, semestre: dto.semestre },
+    });
+
+    if (!dto.postulado) {
+      if (!existente) return { postulado: false, estado: null };
+      if (existente.estado === 'OTORGADO') {
+        throw new ConflictException(
+          'Este voluntario ya recibió el premio por Administración Pastoral; no se puede retirar la postulación.',
+        );
+      }
+      await this.postulacionPremioRepo.remove(existente);
+      return { postulado: false, estado: null };
+    }
+
+    if (existente) {
+      if (existente.estado === 'OTORGADO') {
+        return { postulado: true, estado: 'OTORGADO' };
+      }
+      existente.estado = 'POSTULADO';
+      existente.postuladoPorId = catoliderId;
+      existente.proyectoId = dto.proyectoId;
+      existente.observacion = null;
+      await this.postulacionPremioRepo.save(existente);
+      return { postulado: true, estado: 'POSTULADO' };
+    }
+
+    const nueva = this.postulacionPremioRepo.create({
+      idUsuario: dto.idUsuario,
+      proyectoId: dto.proyectoId,
+      semestre: dto.semestre,
+      postuladoPorId: catoliderId,
+      estado: 'POSTULADO',
+    });
+    await this.postulacionPremioRepo.save(nueva);
+    return { postulado: true, estado: 'POSTULADO' };
+  }
+
+  async descartarPostulacionPremio(dto: {
+    idUsuario: number;
+    semestre: string;
+    observacion?: string;
+  }) {
+    if (!this.postulacionPremioRepo) {
+      throw new BadRequestException('Repositorio de postulaciones a premio no disponible.');
+    }
+    const postulacion = await this.postulacionPremioRepo.findOne({
+      where: { idUsuario: dto.idUsuario, semestre: dto.semestre },
+    });
+    if (!postulacion) {
+      throw new NotFoundException('Postulación a premio no encontrada para esta gestión.');
+    }
+    postulacion.estado = 'NO_OTORGADO';
+    postulacion.observacion = dto.observacion?.trim() || null;
+    await this.postulacionPremioRepo.save(postulacion);
+    return { idUsuario: dto.idUsuario, semestre: dto.semestre, estado: 'NO_OTORGADO' };
   }
 
   private asistenciasValidadas(asignacion: AsignacionUbicacionEntity) {
@@ -600,8 +863,8 @@ export class SemaforosService {
     dto: CreateFeedbackProyectoDto,
     supervisorId: number,
   ): Promise<EvaluacionProyectoEntity> {
-    if (!dto.bloque4ObservacionesSugerenciasLibres.trim() || !dto.nombreResponsableLlenado.trim()) {
-      throw new BadRequestException('Las observaciones y el nombre del responsable son obligatorios.');
+    if (!dto.bloque4ObservacionesSugerenciasLibres.trim()) {
+      throw new BadRequestException('Las observaciones son obligatorias.');
     }
     if (dto.voluntariosCulminados > dto.voluntariosRecibidos) {
       throw new BadRequestException('La cantidad de voluntarios que culminaron supera la cantidad recibida.');
@@ -615,26 +878,42 @@ export class SemaforosService {
       if (!proyecto || !(await this.proyectosDelSupervisor(supervisorId, [proyecto], manager)).length) {
         throw new ForbiddenException('Solo puedes enviar informes de los proyectos que supervisas.');
       }
+      const supervisor = await manager.findOne(UserEntity, {
+        where: { id: supervisorId },
+      });
+      const nombreDesdePerfil = supervisor
+        ? [supervisor.nombres, supervisor.primerApellido, supervisor.segundoApellido]
+            .filter(Boolean)
+            .join(' ')
+            .trim()
+        : '';
+      const nombreResponsableLlenado =
+        nombreDesdePerfil || dto.nombreResponsableLlenado?.trim() || 'Encargado Receptor';
+      const cargoResponsable =
+        supervisor?.cargo?.trim() || dto.cargoResponsable?.trim() || null;
+
       const existente = await this.buscarEvaluacion(proyecto.id, dto.semestre, manager);
+      if (existente) {
+        throw new ConflictException(
+          `Ya llenaste el formulario de informe de este proyecto para el periodo ${dto.semestre}.`,
+        );
+      }
       const evaluacion = manager.create(EvaluacionProyectoEntity, {
-        ...existente,
         ...dto,
         calificacionGrupo: dto.calificacionGrupo ?? null,
         calificacionCatolider: dto.calificacionCatolider ?? null,
         bloque4ObservacionesSugerenciasLibres: dto.bloque4ObservacionesSugerenciasLibres.trim(),
-        nombreResponsableLlenado: dto.nombreResponsableLlenado.trim(),
-        cargoResponsable: dto.cargoResponsable?.trim() || null,
+        nombreResponsableLlenado,
+        cargoResponsable,
         documentoRespaldoUrl: dto.documentoRespaldoUrl || null,
       });
       const guardado = await manager.save(evaluacion);
-      if (!existente) {
-        await this.notificacionesService.informeProyectoEnviado({
-          proyectoNombre: proyecto.nombreProyecto,
-          supervisorNombre: guardado.nombreResponsableLlenado,
-          continuaConvenio: guardado.solicitaContinuidadConvenio,
-          semestre: dto.semestre,
-        }, manager);
-      }
+      await this.notificacionesService.informeProyectoEnviado({
+        proyectoNombre: proyecto.nombreProyecto,
+        supervisorNombre: guardado.nombreResponsableLlenado,
+        continuaConvenio: guardado.solicitaContinuidadConvenio,
+        semestre: dto.semestre,
+      }, manager);
       return guardado;
     });
   }
@@ -705,11 +984,21 @@ export class SemaforosService {
   async generarPlantillaCertificado(usuarioId: number, semestre?: string, proyectoId?: number) {
     const gestion = semestre ?? await this.gestionActual();
     if (!FORMATO_GESTION.test(gestion)) throw new BadRequestException('Gestión inválida.');
-    const asig = await this.asignacionRepo.findOne({
+    const [asig, premios, certsFundacion] = await Promise.all([
+      this.asignacionRepo.findOne({
       where: { idUsuario: usuarioId, semestre: gestion, ...(proyectoId ? { idProyecto: proyectoId } : {}) },
       relations: { usuario: true, proyecto: true, asistencias: true },
+      select: {
+        id: true, activo: true,
+        usuario: { id: true, nombres: true, primerApellido: true, segundoApellido: true, ci: true, carrera: true },
+        proyecto: { id: true, nombre_proyecto: true },
+        asistencias: { id: true, horasCalculadas: true, tareasRealizadas: true, estadoAprobacion: true },
+      },
       order: { activo: 'DESC', id: 'DESC' },
-    });
+      }),
+      this.premioRepo.find({ where: { idUsuario: usuarioId, semestre: gestion }, order: { id: 'DESC' } }),
+      this.certificadoFundacionRepo.find({ where: { idUsuario: usuarioId, semestre: gestion }, order: { id: 'DESC' } }),
+    ]);
     if (!asig?.usuario) throw new NotFoundException('No hay una asignación para esta persona en la gestión seleccionada.');
 
     const { usuario, proyecto } = asig;
@@ -738,10 +1027,6 @@ export class SemaforosService {
       'Director de Pastoral de Sede La Paz UCB',
     ].join('\n');
 
-    const [premios, certsFundacion] = await Promise.all([
-      this.premioRepo.find({ where: { idUsuario: usuario.id, semestre: gestion }, order: { id: 'DESC' } }),
-      this.certificadoFundacionRepo.find({ where: { idUsuario: usuario.id, semestre: gestion }, order: { id: 'DESC' } }),
-    ]);
     return {
       usuarioId, nombreCompleto, ci, carrera, proyectoReceptor: proyectoNombre, semestre: gestion,
       horasCumplidas: horas, fechaEmision, distincionPremio: premios[0]?.nombrePremio, premios,

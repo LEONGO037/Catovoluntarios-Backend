@@ -8,6 +8,7 @@ import { SemaforosController } from './semaforos.controller';
 import { SemaforosService } from './semaforos.service';
 import { ReporteSemaforoEntity } from './entities/reporte-semaforo.entity';
 import { PremioHistoricoEntity } from './entities/premio-historico.entity';
+import { PostulacionPremioEntity } from './entities/postulacion-premio.entity';
 import { EvaluacionProyectoEntity } from './entities/evaluacion-proyecto.entity';
 import { CertificadoFundacionEntity } from './entities/certificado-fundacion.entity';
 import { UserEntity } from '../users/entities/user.entity';
@@ -22,6 +23,7 @@ import { NotificacionesModule } from '../notificaciones/notificaciones.module';
       SolicitudCertificadoEntity,
       ReporteSemaforoEntity,
       PremioHistoricoEntity,
+      PostulacionPremioEntity,
       EvaluacionProyectoEntity,
       CertificadoFundacionEntity,
       UserEntity,

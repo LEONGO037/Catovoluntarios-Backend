@@ -165,7 +165,7 @@ describe('SemaforosService', () => {
         observacionesDesempeno: 'Excelente iniciativa y puntualidad.',
       });
 
-      expect(resultado.colorSemaforo).toBe('Morado');
+      expect(resultado.colorSemaforo).toBe('MORADO');
       expect(resultado.observacionesDesempeno).toBe('Excelente iniciativa y puntualidad.');
       expect(mockSemaforoRepo.save).toHaveBeenCalled();
     });

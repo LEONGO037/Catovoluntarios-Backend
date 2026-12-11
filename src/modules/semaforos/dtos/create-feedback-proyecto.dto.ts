@@ -55,10 +55,10 @@ export class CreateFeedbackProyectoDto {
   })
   bloque4ObservacionesSugerenciasLibres: string;
 
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'El nombre del responsable de llenado es obligatorio' })
   @MaxLength(150)
-  nombreResponsableLlenado: string;
+  nombreResponsableLlenado?: string;
 
   @IsOptional()
   @IsString()
