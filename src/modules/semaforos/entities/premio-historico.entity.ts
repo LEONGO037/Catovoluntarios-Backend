@@ -30,4 +30,13 @@ export class PremioHistoricoEntity extends BaseEntity {
 
   @Column({ type: 'text' })
   descripcion: string;
+
+  @Column({ type: 'smallint', nullable: true })
+  puesto?: number | null;
+
+  @Column({ type: 'varchar', length: 30, name: 'insignia_codigo', default: 'DISTINCION' })
+  insigniaCodigo: string;
+
+  @Column({ type: 'smallint', name: 'insignia_version', default: 1 })
+  insigniaVersion: number;
 }
