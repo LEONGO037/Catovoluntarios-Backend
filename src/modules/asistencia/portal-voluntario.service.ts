@@ -14,6 +14,7 @@ import {
   TipoActividadAsistencia,
 } from './entities/registro-asistencia.entity';
 import { LiquidacionPasajeEntity } from './entities/liquidacion-pasaje.entity';
+import { PremioHistoricoEntity } from '../semaforos/entities/premio-historico.entity';
 import {
   AsistenciaService,
   ESTADOS_QUE_SUMAN,
@@ -46,6 +47,8 @@ export class PortalVoluntarioService {
     private readonly documentos: Repository<DocumentoVoluntarioEntity>,
     @InjectRepository(LiquidacionPasajeEntity)
     private readonly liquidaciones: Repository<LiquidacionPasajeEntity>,
+    @InjectRepository(PremioHistoricoEntity)
+    private readonly premios: Repository<PremioHistoricoEntity>,
   ) {
     this.metaSemestre = Number(config.get<string>('MIN_HOURS_SEMESTER')) || 40;
   }
@@ -112,6 +115,10 @@ export class PortalVoluntarioService {
         tipoDocumento: TipoDocumento.POLIZA_ACCIDENTES_APC7083,
       },
       order: { createdAt: 'DESC' },
+    });
+    const reconocimientos = await this.premios.find({
+      where: { idUsuario: user.id },
+      order: { createdAt: 'DESC', id: 'DESC' },
     });
 
     const proyecto = asignacion?.proyecto ?? null;
@@ -206,6 +213,7 @@ export class PortalVoluntarioService {
         horasHistoricas,
         faltanParaSiguiente: horasParaSiguienteNivel(horasHistoricas),
       },
+      reconocimientos,
       semaforoActual: await (async () => {
         if (!asignacion?.id) return null;
         const rows: {

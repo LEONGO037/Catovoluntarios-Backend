@@ -5,6 +5,7 @@ import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.
 import { AsignacionUbicacionEntity } from '../ubicacion/entities/asignacion-ubicacion.entity';
 import { UserEntity } from '../users/entities/user.entity';
 import { DocumentoVoluntarioEntity } from '../documentos/entities/documento-voluntario.entity';
+import { PremioHistoricoEntity } from '../semaforos/entities/premio-historico.entity';
 import { RegistroAsistenciaEntity } from './entities/registro-asistencia.entity';
 import { ActividadEmergenteEntity } from './entities/actividad-emergente.entity';
 import { ConciliacionMensualEntity } from './entities/conciliacion-mensual.entity';
@@ -31,6 +32,7 @@ import {
       ProyectoReceptorEntity,
       UserEntity,
       DocumentoVoluntarioEntity,
+      PremioHistoricoEntity,
     ]),
     StorageModule,
   ],
