@@ -35,6 +35,7 @@ import {
   ConciliarMesDto,
   CrearActividadEmergenteDto,
   FiltroMesDto,
+  FiltroMesProyectoOpcionalDto,
   FiltroProyectoMesDto,
   MarcarAsistenciaDto,
   ParticiparActividadEmergenteDto,
@@ -237,15 +238,14 @@ export class PasajesController {
   @Get('planilla-individual/:voluntarioId')
   planillaIndividual(
     @Param('voluntarioId', ParseIntPipe) voluntarioId: number,
-    @Query() filtro: FiltroMesDto,
-    @Query('proyectoId') proyectoId?: string,
+    @Query() filtro: FiltroMesProyectoOpcionalDto,
   ) {
     const { mes, anio } = mesActual(filtro);
     return this.pasajes.planillaIndividual(
       voluntarioId,
       mes,
       anio,
-      proyectoId ? parseInt(proyectoId, 10) : undefined,
+      filtro.proyectoId,
       filtro.semestre,
     );
   }
@@ -253,15 +253,14 @@ export class PasajesController {
   @Get('planilla-individual/:voluntarioId/excel')
   async planillaIndividualExcel(
     @Param('voluntarioId', ParseIntPipe) voluntarioId: number,
-    @Query() filtro: FiltroMesDto,
-    @Query('proyectoId') proyectoId?: string,
+    @Query() filtro: FiltroMesProyectoOpcionalDto,
   ): Promise<StreamableFile> {
     const { mes, anio } = mesActual(filtro);
     const ind = await this.pasajes.planillaIndividual(
       voluntarioId,
       mes,
       anio,
-      proyectoId ? parseInt(proyectoId, 10) : undefined,
+      filtro.proyectoId,
       filtro.semestre,
     );
     const buffer = await this.excel.individual(

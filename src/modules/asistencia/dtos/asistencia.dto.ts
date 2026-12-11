@@ -91,6 +91,13 @@ export class FiltroProyectoMesDto extends FiltroMesDto {
   proyectoId: number;
 }
 
+export class FiltroMesProyectoOpcionalDto extends FiltroMesDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'proyectoId debe ser un número entero' })
+  proyectoId?: number;
+}
+
 /** P-16: cierre mensual de Pastoral contra la planilla física del supervisor del centro. */
 export class ConciliarMesDto {
   @Type(() => Number)
