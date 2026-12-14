@@ -26,7 +26,7 @@ import { generarListaCitadosPdf } from './utils/lista-citados-pdf.util';
 
 export const DIAS_PSICOLOGICOS_POR_GESTION = 2;
 
-/** Postulante Apto (veredicto RECOMENDADO en una ficha finalizada) con su entrevista. */
+/** Postulante elegible (veredicto RECOMENDADO u OBSERVADO en ficha finalizada) con su entrevista. */
 export interface PostulanteApto {
   entrevista: EntrevistaEntity;
   postulante: PostulanteResumen;
@@ -58,13 +58,17 @@ export class DiasPsicologiaService {
   ) {}
 
   /**
-   * Postulantes Aptos de la gestión: entrevista finalizada con veredicto Apto
-   * (RECOMENDADO). Solo ellos pasan a la etapa psicológica.
+   * Postulantes elegibles de la gestión: entrevista finalizada con veredicto
+   * Apto (RECOMENDADO) u Observado (RECOMENDADO_CON_OBSERVACION).
+   * Solo No Apto queda bloqueado para la etapa psicológica.
    */
   async postulantesAptos(gestion: string): Promise<PostulanteApto[]> {
     const finalizadas = await this.entrevistas.find({
       where: {
-        dictamen: DictamenEntrevista.RECOMENDADO,
+        dictamen: In([
+          DictamenEntrevista.RECOMENDADO,
+          DictamenEntrevista.RECOMENDADO_CON_OBSERVACION,
+        ]),
         fichaFinalizadaEn: Not(IsNull()),
       },
       order: { fechaHoraProgramada: 'ASC', id: 'ASC' },
@@ -80,18 +84,17 @@ export class DiasPsicologiaService {
     });
   }
 
-  /** Lanza 400 si la postulación no tiene veredicto Apto en una ficha finalizada. */
+  /** Lanza 400 si la postulación no tiene veredicto Apto u Observado en una ficha finalizada. */
   async verificarApto(postulacionId: number): Promise<PostulanteApto> {
     const entrevista = await this.entrevistas.findOne({
       where: { postulacionId },
     });
-    if (
-      !entrevista ||
-      entrevista.dictamen !== DictamenEntrevista.RECOMENDADO ||
-      entrevista.fichaFinalizadaEn === null
-    ) {
+    const dictamenValido =
+      entrevista?.dictamen === DictamenEntrevista.RECOMENDADO ||
+      entrevista?.dictamen === DictamenEntrevista.RECOMENDADO_CON_OBSERVACION;
+    if (!entrevista || !dictamenValido || entrevista.fichaFinalizadaEn === null) {
       throw new BadRequestException(
-        'Solo los postulantes con entrevista finalizada y veredicto Apto pasan a la etapa psicológica',
+        'Solo los postulantes con entrevista finalizada y veredicto Apto u Observado pasan a la etapa psicológica',
       );
     }
     return {

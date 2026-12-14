@@ -123,13 +123,26 @@ describe('DiasPsicologiaService — agenda de días psicológicos (unitarias)', 
     );
   });
 
-  it.each([
-    [
-      'veredicto Observado',
+  it('cita también a un postulante Observado en un día', async () => {
+    const { servicio, repoDias, repoEntrevistas, repoCitas } = crearDias();
+    repoDias.findOne.mockResolvedValue(crearDia());
+    repoEntrevistas.findOne.mockResolvedValue(
       entrevistaApta({
         dictamen: DictamenEntrevista.RECOMENDADO_CON_OBSERVACION,
       }),
-    ],
+    );
+
+    await servicio.citar(CATOLIDER_UNO, 1, { postulacionId: 10 });
+
+    expect(repoCitas.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postulacionId: 10,
+        diaPsicologiaId: 1,
+      }),
+    );
+  });
+
+  it.each([
     [
       'veredicto No Apto',
       entrevistaApta({ dictamen: DictamenEntrevista.NO_RECOMENDADO }),
@@ -187,9 +200,10 @@ describe('DiasPsicologiaService — agenda de días psicológicos (unitarias)', 
 
     const aptos = await servicio.postulantesAptos('2/2026');
 
-    expect(repoEntrevistas.find.mock.calls[0][0].where).toMatchObject({
-      dictamen: DictamenEntrevista.RECOMENDADO,
-    });
+    expect(repoEntrevistas.find.mock.calls[0][0].where.dictamen.value).toEqual([
+      DictamenEntrevista.RECOMENDADO,
+      DictamenEntrevista.RECOMENDADO_CON_OBSERVACION,
+    ]);
     expect(aptos.map((a) => a.postulante.postulacionId)).toEqual([1]);
   });
 

@@ -108,7 +108,10 @@ export class CertificadosOficialesService {
 
   async subirFirmado(id: number, file?: Express.Multer.File) {
     this.semaforos.validarPdf(file);
-    const solicitud = await this.solicitudes.findOneBy({ id });
+    const solicitud = await this.solicitudes.findOne({
+      where: { id },
+      relations: { proyecto: true },
+    });
     if (!solicitud) throw new NotFoundException('Solicitud de certificado no encontrada.');
     const upload = await this.storage.uploadFile(
       file, 'documentos/usuario_' + solicitud.usuarioId + '/certificados', true,
@@ -124,6 +127,14 @@ export class CertificadosOficialesService {
         await manager.update(SolicitudCertificadoEntity, id, {
           estado: 'EMITIDO', certificadoPdfUrl: upload.url, fechaEmision: new Date(),
         });
+        await this.notificaciones.certificadoOficialEmitido(
+          {
+            usuarioId: actual.usuarioId,
+            proyectoNombre: solicitud.proyecto?.nombreProyecto,
+            semestre: actual.semestre,
+          },
+          manager,
+        );
         return actual.certificadoPdfUrl;
       });
     } catch (error) {

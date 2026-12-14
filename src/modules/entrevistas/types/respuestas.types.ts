@@ -166,6 +166,7 @@ export interface EvaluacionVista {
 /** Postulante con veredicto de entrevista Apto: entra a la etapa psicológica. */
 export interface PostulantePsicologia extends PostulanteCita {
   entrevistaId: number;
+  dictamenEntrevista: DictamenEntrevista | null;
   fechaEntrevista: string; // ISO 8601
   diaPsicologia: { id: number; numero: number; fecha: string } | null;
   evaluacion: EvaluacionVista | null;

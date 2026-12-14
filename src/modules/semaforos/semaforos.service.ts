@@ -25,6 +25,7 @@ const PUNTOS_SEMAFORO = new Map([
   ['amarillo', 4],
   ['rojo', 1],
 ]);
+const UMBRAL_MINIMO_POSTULACION_PREMIO = 8.5;
 const MESES = [
   'enero',
   'febrero',
@@ -1004,6 +1005,7 @@ export class SemaforosService {
           proyecto: reciente.proyecto?.nombreProyecto || 'Proyecto Receptor',
           horasSemestre: Number(horas.toFixed(2)),
           score,
+          elegiblePremio: score >= UMBRAL_MINIMO_POSTULACION_PREMIO,
           evaluacionesCount: porMes.size,
           postulado: Boolean(post),
           estadoPostulacion: post?.estado ?? null,
@@ -1026,7 +1028,9 @@ export class SemaforosService {
     const filtradas =
       user.rol === Role.ADMIN_PASTORAL
         ? filas.filter((f) => f.postulado)
-        : filas;
+        : user.rol === Role.CATOLIDER
+          ? filas.filter((f) => f.score >= UMBRAL_MINIMO_POSTULACION_PREMIO)
+          : filas;
 
     filtradas.sort(
       (a, b) =>
@@ -1096,6 +1100,39 @@ export class SemaforosService {
       }
       await this.postulacionPremioRepo.remove(existente);
       return { postulado: false, estado: null };
+    }
+
+    const [periodo, gestion] = dto.semestre.split('/').map(Number);
+    const asigsUsuario = await this.asignacionRepo.find({
+      where: { idUsuario: dto.idUsuario, semestre: dto.semestre, activo: true },
+      relations: { semaforos: true },
+    });
+    const porMes = new Map<string, number[]>();
+    for (const asig of asigsUsuario) {
+      for (const r of asig.semaforos ?? []) {
+        const mesIdx = MESES.indexOf(r.mes.toLowerCase());
+        const pts = PUNTOS_SEMAFORO.get(r.colorSemaforo.toLowerCase());
+        if (
+          r.anio === gestion &&
+          mesIdx >= 0 &&
+          (mesIdx < 6 ? 1 : 2) === periodo &&
+          pts !== undefined
+        ) {
+          const mesClave = r.mes.toLowerCase();
+          const arr = porMes.get(mesClave) ?? [];
+          arr.push(pts);
+          porMes.set(mesClave, arr);
+        }
+      }
+    }
+    const avg = (arr: number[]) => arr.reduce((s, v) => s + v, 0) / arr.length;
+    const score = porMes.size
+      ? Number(avg([...porMes.values()].map(avg)).toFixed(2))
+      : 0;
+    if (score < UMBRAL_MINIMO_POSTULACION_PREMIO) {
+      throw new BadRequestException(
+        'Solo se pueden postular a premio voluntarios con promedio igual o superior a 8.5 (nivel Morado).',
+      );
     }
 
     if (existente) {

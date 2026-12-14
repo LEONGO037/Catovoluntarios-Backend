@@ -278,6 +278,29 @@ export class NotificacionesService {
     );
   }
 
+  async certificadoOficialEmitido(
+    datos: {
+      usuarioId: number;
+      proyectoNombre?: string;
+      semestre: string;
+    },
+    manager?: EntityManager,
+  ) {
+    const proyectoTxt = datos.proyectoNombre
+      ? ` del proyecto "${datos.proyectoNombre}"`
+      : '';
+    await (
+      manager?.getRepository(NotificacionEntity) ?? this.notificaciones
+    ).insert({
+      userId: datos.usuarioId,
+      semestre: datos.semestre,
+      titulo: '¡Tu certificado oficial está listo!',
+      mensaje: `Administración Pastoral emitió y subió tu certificado oficial firmado${proyectoTxt} (${datos.semestre}). Ya puedes descargarlo en Mis Certificados.`,
+      tipo: 'CERTIFICADO_EMITIDO',
+      enlaceDestino: '/mis-certificados',
+    });
+  }
+
   async informeProyectoEnviado(
     datos: {
       proyectoNombre: string;

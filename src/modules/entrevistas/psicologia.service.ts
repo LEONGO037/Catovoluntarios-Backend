@@ -161,6 +161,7 @@ export class PsicologiaService {
       return {
         ...aPostulanteCita(postulante),
         entrevistaId: entrevista.id,
+        dictamenEntrevista: entrevista.dictamen,
         fechaEntrevista: entrevista.fechaHoraProgramada.toISOString(),
         diaPsicologia: citas.get(postulante.postulacionId) ?? null,
         evaluacion: evaluacion ? this.aVista(evaluacion, registradores) : null,
