@@ -48,7 +48,10 @@ export class SemaforosController {
 
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   @Post('semaforos/planilla-mensual')
-  guardarPlanilla(@Body() dto: CreatePlanillaSemaforoDto, @CurrentUser() user: UsuarioM07) {
+  guardarPlanilla(
+    @Body() dto: CreatePlanillaSemaforoDto,
+    @CurrentUser() user: UsuarioM07,
+  ) {
     return this.semaforosService.guardarPlanillaSemaforo(dto, user.id);
   }
 
@@ -85,6 +88,13 @@ export class SemaforosController {
     return await this.semaforosService.obtenerBaseMadre(filter);
   }
 
+  /** RF-21: recalcula y guarda horas validadas y nivel de cada voluntario. */
+  @Roles(Role.ADMIN_PASTORAL)
+  @Post('base-madre/recalcular-niveles')
+  async recalcularNiveles() {
+    return await this.semaforosService.recalcularNiveles();
+  }
+
   @Roles(Role.ADMIN_PASTORAL)
   @Post('base-madre/premios')
   async crearPremio(@Body() dto: CreatePremioHistoricoDto) {
@@ -93,14 +103,22 @@ export class SemaforosController {
 
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.VOLUNTARIO)
   @Get('base-madre/premios/:usuarioId')
-  async obtenerPremiosUsuario(@Param('usuarioId', ParseIntPipe) usuarioId: number) {
+  async obtenerPremiosUsuario(
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+  ) {
     return await this.semaforosService.obtenerPremiosPorUsuario(usuarioId);
   }
 
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER)
   @Get('base-madre/ranking')
-  async obtenerRanking(@Query('semestre') semestre?: string, @CurrentUser() user?: UsuarioM07) {
-    return this.semaforosService.obtenerRankingDestacados(semestre, user?.rol !== Role.ADMIN_PASTORAL);
+  async obtenerRanking(
+    @Query('semestre') semestre?: string,
+    @CurrentUser() user?: UsuarioM07,
+  ) {
+    return this.semaforosService.obtenerRankingDestacados(
+      semestre,
+      user?.rol !== Role.ADMIN_PASTORAL,
+    );
   }
 
   // =========================================================================
@@ -109,7 +127,10 @@ export class SemaforosController {
 
   @Roles(Role.ENCARGADO_RECEPTOR)
   @Post('proyectos/feedback-semestral')
-  registrarFeedback(@Body() dto: CreateFeedbackProyectoDto, @CurrentUser() user: UsuarioM07) {
+  registrarFeedback(
+    @Body() dto: CreateFeedbackProyectoDto,
+    @CurrentUser() user: UsuarioM07,
+  ) {
     return this.semaforosService.registrarFeedbackProyecto(dto, user.id);
   }
 
@@ -128,10 +149,15 @@ export class SemaforosController {
     @Param('usuarioId', ParseIntPipe) usuarioId: number,
     @Query('semestre') semestre?: string,
     @CurrentUser() user?: UsuarioM07,
-    @Query('proyectoId', new ParseIntPipe({ optional: true })) proyectoId?: number,
+    @Query('proyectoId', new ParseIntPipe({ optional: true }))
+    proyectoId?: number,
   ) {
     this.verificarPropietario(usuarioId, user);
-    return await this.semaforosService.generarPlantillaCertificado(usuarioId, semestre, proyectoId);
+    return await this.semaforosService.generarPlantillaCertificado(
+      usuarioId,
+      semestre,
+      proyectoId,
+    );
   }
 
   @Roles(Role.ADMIN_PASTORAL, Role.VOLUNTARIO, Role.CATOLIDER)
@@ -142,7 +168,10 @@ export class SemaforosController {
     @CurrentUser() user?: UsuarioM07,
   ) {
     this.verificarPropietario(usuarioId, user);
-    return await this.semaforosService.generarPlantillaCertificado(usuarioId, semestre);
+    return await this.semaforosService.generarPlantillaCertificado(
+      usuarioId,
+      semestre,
+    );
   }
 
   @Roles(Role.ADMIN_PASTORAL)
@@ -187,7 +216,9 @@ export class SemaforosController {
 
   @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO)
   @Post('certificados/fundacion/upload')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   async subirCertificadoFundacion(
     @UploadedFile() file: Express.Multer.File,
     @Body('proyectoId') proyectoIdRaw: string,
@@ -195,8 +226,14 @@ export class SemaforosController {
     @CurrentUser() user: UsuarioM07,
     @Body('semestre') semestre?: string,
     @Body('observaciones') observaciones?: string,
+    @Body('calificacionInstitucion') calificacionRaw?: string,
   ) {
     const subidoPor = user.id;
+    // Multipart llega como texto: '' o ausente = sin calificar; el servicio valida 1–5.
+    const calificacion =
+      calificacionRaw === undefined || calificacionRaw === ''
+        ? undefined
+        : Number(calificacionRaw);
     const proyectoId = proyectoIdRaw ? parseInt(proyectoIdRaw, 10) : 0;
     return await this.semaforosService.subirCertificadoFundacion(
       file,
@@ -205,20 +242,35 @@ export class SemaforosController {
       semestre || '2/2026',
       subidoPor,
       observaciones,
+      calificacion,
     );
   }
 
-  @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO, Role.CATOLIDER)
+  @Roles(
+    Role.ADMIN_PASTORAL,
+    Role.ENCARGADO_RECEPTOR,
+    Role.SUPERVISOR_CENTRO,
+    Role.CATOLIDER,
+  )
   @Get('certificados/fundacion/proyecto/:proyectoId')
   async obtenerCertificadosFundacionProyecto(
     @Param('proyectoId', ParseIntPipe) proyectoId: number,
     @Query('semestre') semestre?: string,
     @CurrentUser() user?: UsuarioM07,
   ) {
-    if (user?.rol === Role.ENCARGADO_RECEPTOR || user?.rol === Role.SUPERVISOR_CENTRO) {
-      await this.semaforosService.verificarProyectoSupervisor(proyectoId, user.id);
+    if (
+      user?.rol === Role.ENCARGADO_RECEPTOR ||
+      user?.rol === Role.SUPERVISOR_CENTRO
+    ) {
+      await this.semaforosService.verificarProyectoSupervisor(
+        proyectoId,
+        user.id,
+      );
     }
-    return await this.semaforosService.obtenerCertificadosFundacionPorProyecto(proyectoId, semestre);
+    return await this.semaforosService.obtenerCertificadosFundacionPorProyecto(
+      proyectoId,
+      semestre,
+    );
   }
 
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.VOLUNTARIO)
@@ -229,7 +281,10 @@ export class SemaforosController {
     @CurrentUser() user?: UsuarioM07,
   ) {
     this.verificarPropietario(usuarioId, user);
-    return await this.semaforosService.obtenerCertificadosFundacionPorUsuario(usuarioId, semestre);
+    return await this.semaforosService.obtenerCertificadosFundacionPorUsuario(
+      usuarioId,
+      semestre,
+    );
   }
 
   @Roles(Role.ADMIN_PASTORAL)
@@ -239,7 +294,10 @@ export class SemaforosController {
     @Query('proyectoId') proyectoId?: string,
   ) {
     const pId = proyectoId ? parseInt(proyectoId, 10) : undefined;
-    return await this.semaforosService.listarTodosCertificadosFundacion(semestre, pId);
+    return await this.semaforosService.listarTodosCertificadosFundacion(
+      semestre,
+      pId,
+    );
   }
 
   @Roles(Role.ADMIN_PASTORAL, Role.ENCARGADO_RECEPTOR, Role.SUPERVISOR_CENTRO)
@@ -248,12 +306,17 @@ export class SemaforosController {
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() user: UsuarioM07,
   ) {
-    return this.semaforosService.eliminarCertificadoFundacion(id, user.rol === Role.ADMIN_PASTORAL ? undefined : user.id);
+    return this.semaforosService.eliminarCertificadoFundacion(
+      id,
+      user.rol === Role.ADMIN_PASTORAL ? undefined : user.id,
+    );
   }
 
   private verificarPropietario(usuarioId: number, user?: UsuarioM07) {
     if (user?.rol !== Role.ADMIN_PASTORAL && user?.id !== usuarioId) {
-      throw new ForbiddenException('Solo puedes consultar tus propios certificados.');
+      throw new ForbiddenException(
+        'Solo puedes consultar tus propios certificados.',
+      );
     }
   }
 }

@@ -42,32 +42,31 @@ export class InstitucionEntity {
     type: 'varchar',
     length: 100,
     name: 'macrodistrito_zona',
-    default: 'Centro',
+    nullable: true,
   })
-  macrodistrito_zona: string;
+  macrodistrito_zona: string | null;
 
   @Column({
     type: 'varchar',
     length: 150,
     name: 'nombre_supervisor_centro',
-    default: 'Supervisor Asignado',
+    nullable: true,
   })
-  nombre_supervisor_centro: string;
+  nombre_supervisor_centro: string | null;
 
   @Column({
     type: 'varchar',
     length: 30,
     name: 'telefono_contacto',
-    default: '70000000',
+    nullable: true,
   })
-  telefono_contacto: string;
+  telefono_contacto: string | null;
 
   @Column({
     type: 'varchar',
     length: 150,
     name: 'correo',
     nullable: true,
-    default: 'centro@pastoral.ucb.edu.bo',
   })
   correo: string | null;
 

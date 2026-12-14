@@ -7,6 +7,7 @@ import { PostulacionEntity } from '../postulaciones/entities/postulacion.entity'
 import { AsignacionUbicacionEntity } from '../ubicacion/entities/asignacion-ubicacion.entity';
 import { RegistroAsistenciaEntity } from '../asistencia/entities/registro-asistencia.entity';
 import { ReporteSemaforoEntity } from '../semaforos/entities/reporte-semaforo.entity';
+import { GestionesModule } from '../gestiones/gestiones.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { ReporteSemaforoEntity } from '../semaforos/entities/reporte-semaforo.en
       RegistroAsistenciaEntity,
       ReporteSemaforoEntity,
     ]),
+    GestionesModule,
   ],
   controllers: [DashboardController],
   providers: [DashboardService],

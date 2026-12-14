@@ -74,7 +74,7 @@ export class AsignacionUbicacionEntity {
   @JoinColumn({ name: 'id_proyecto' })
   proyecto: ProyectoReceptorEntity;
 
-  @Column({ type: 'varchar', length: 20, default: '2/2026' })
+  @Column({ type: 'varchar', length: 20 })
   semestre: string;
 
   @Column({

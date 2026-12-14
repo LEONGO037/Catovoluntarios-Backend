@@ -228,6 +228,7 @@ const ETIQUETAS_MOTIVO: Record<string, string> = {
 const MENSAJE_ETAPA_FINALIZADA =
   'La etapa de ubicación ya fue finalizada por Administración Pastoral.';
 
+import { evaluarRequisitosCampo } from '../documentos/habilitacion-campo.util';
 @Injectable()
 export class UbicacionService {
   constructor(
@@ -1184,8 +1185,14 @@ export class UbicacionService {
         );
       }
 
-      const polizaValidada = Boolean(dto.poliza_validada);
-      const induccionCompletada = Boolean(dto.induccion_completada);
+      // RF-07: los requisitos se leen de la BD (póliza aprobada, inducción asistida), nunca del cliente.
+      const { polizaValidada, induccionCompletada } =
+        await evaluarRequisitosCampo(
+          manager,
+          dto.id_usuario,
+          dto.id_proyecto,
+          semestre,
+        );
       const habilitadoCampo = polizaValidada && induccionCompletada;
 
       const rawCond = String(dto.condicion || '').toUpperCase();

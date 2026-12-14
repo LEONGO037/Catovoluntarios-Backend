@@ -7,7 +7,10 @@ import { Role } from '../../../src/common/enums/role.enum';
 import { EntrevistaEntity } from '../../../src/modules/entrevistas/entities/entrevista.entity';
 import { EstadoCitaEntrevista } from '../../../src/modules/entrevistas/enums/entrevistas.enums';
 import { EntrevistasService } from '../../../src/modules/entrevistas/entrevistas.service';
-import type { NotificadorCitasService } from '../../../src/modules/entrevistas/notificaciones/notificador-citas.service';
+import type {
+  NotificacionCita,
+  NotificadorCitasService,
+} from '../../../src/modules/entrevistas/notificaciones/notificador-citas.service';
 import type { UsuarioAutenticado } from '../../../src/modules/entrevistas/types/usuario-autenticado';
 import type {
   LecturasM03Service,
@@ -102,7 +105,7 @@ export function crearContexto() {
   const repo = {
     find: jest.fn().mockResolvedValue([]),
     findOne: jest.fn().mockResolvedValue(null),
-    save: jest.fn(async (e: EntrevistaEntity) => e),
+    save: jest.fn((e: EntrevistaEntity) => Promise.resolve(e)),
   };
   const manager = {
     query: jest.fn().mockResolvedValue([]),
@@ -111,9 +114,8 @@ export function crearContexto() {
     create: jest.fn((_clase: unknown, datos: Partial<EntrevistaEntity>) =>
       crearEntrevista({ id: undefined, ...datos }),
     ),
-    save: jest.fn(
-      async (e: EntrevistaEntity) =>
-        ({ ...e, id: e.id ?? 99 }) as EntrevistaEntity,
+    save: jest.fn((e: EntrevistaEntity) =>
+      Promise.resolve({ ...e, id: e.id ?? 99 }),
     ),
   };
   const dataSource = {
@@ -123,32 +125,36 @@ export function crearContexto() {
   };
   const postulante = crearPostulante();
   const lecturas = {
-    resolverGestion: jest.fn(async (codigo?: string) => ({
-      id: 1,
-      codigo: codigo ?? GESTION,
-    })),
+    resolverGestion: jest.fn((codigo?: string) =>
+      Promise.resolve({ id: 1, codigo: codigo ?? GESTION }),
+    ),
     obtenerPostulacionActivaDeUsuario: jest.fn().mockResolvedValue(postulante),
     obtenerPostulante: jest.fn().mockResolvedValue(postulante),
-    obtenerPostulantes: jest.fn(
-      async (ids: number[]) =>
+    obtenerPostulantes: jest.fn((ids: number[]) =>
+      Promise.resolve(
         new Map(ids.map((id) => [id, crearPostulante({ postulacionId: id })])),
+      ),
     ),
     listarPostulacionesAptas: jest.fn().mockResolvedValue([]),
     listarCatoliderActivos: jest.fn().mockResolvedValue(CATOLIDERES),
-    obtenerNombresUsuarios: jest.fn(
-      async (ids: number[]) => new Map(ids.map((id) => [id, `Usuario ${id}`])),
+    obtenerNombresUsuarios: jest.fn((ids: number[]) =>
+      Promise.resolve(new Map(ids.map((id) => [id, `Usuario ${id}`]))),
     ),
     obtenerProyectoReceptor: jest
       .fn()
       .mockResolvedValue({ id: 5, nombreProyecto: 'Proyecto Receptor A' }),
-    obtenerNombresProyectos: jest.fn(
-      async (ids: number[]) => new Map(ids.map((id) => [id, `Proyecto ${id}`])),
+    obtenerNombresProyectos: jest.fn((ids: number[]) =>
+      Promise.resolve(new Map(ids.map((id) => [id, `Proyecto ${id}`]))),
     ),
     listarProyectosReceptores: jest
       .fn()
       .mockResolvedValue([{ id: 5, nombreProyecto: 'Proyecto Receptor A' }]),
   };
-  const notificador = { notificar: jest.fn().mockResolvedValue(undefined) };
+  const notificador = {
+    notificar: jest
+      .fn<Promise<void>, [NotificacionCita]>()
+      .mockResolvedValue(undefined),
+  };
 
   const servicio = new EntrevistasService(
     repo as unknown as Repository<EntrevistaEntity>,

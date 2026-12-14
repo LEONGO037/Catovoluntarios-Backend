@@ -26,6 +26,9 @@ import {
 } from './entities/notificacion-movimiento.entity';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
 import { AsignarUbicacionDto } from './dto/asignar-ubicacion.dto';
+import { DocumentoVoluntarioEntity } from '../documentos/entities/documento-voluntario.entity';
+import { SesionInduccionEntity } from '../documentos/entities/sesion-induccion.entity';
+import { AsistenciaInduccionEntity } from '../documentos/entities/asistencia-induccion.entity';
 import { ReasignarUbicacionDto } from './dto/reasignar-ubicacion.dto';
 
 interface NotificacionGuardadaMock {
@@ -49,6 +52,14 @@ interface MockManager {
   save: jest.Mock;
   insert: jest.Mock;
   query?: jest.Mock;
+  getRepository?: jest.Mock;
+}
+
+/** Estado documental simulado que lee evaluarRequisitosCampo (RF-07). */
+interface RequisitosSimulados {
+  polizaAprobada: boolean;
+  sesiones: { id: number; proyectoId: number | null }[];
+  asistidas: number[];
 }
 
 interface MockDataSource {
@@ -65,6 +76,7 @@ describe('UbicacionService', () => {
   let gestionesService: { estaUbicacionFinalizada: jest.Mock };
   let dataSource: MockDataSource;
   let notificacionesGuardadas: NotificacionGuardadaMock[];
+  let requisitos: RequisitosSimulados;
 
   const mockCandidatosRows = [
     {
@@ -302,6 +314,7 @@ describe('UbicacionService', () => {
 
   beforeEach(async () => {
     notificacionesGuardadas = [];
+    requisitos = { polizaAprobada: false, sesiones: [], asistidas: [] };
 
     gestionesService = {
       estaUbicacionFinalizada: jest.fn().mockResolvedValue(false),
@@ -461,6 +474,30 @@ describe('UbicacionService', () => {
               });
             }),
             insert: jest.fn().mockResolvedValue({}),
+            getRepository: jest.fn((entityClass: unknown) => ({
+              exists: jest.fn(() =>
+                Promise.resolve(
+                  entityClass === DocumentoVoluntarioEntity &&
+                    requisitos.polizaAprobada,
+                ),
+              ),
+              find: jest.fn(() =>
+                Promise.resolve(
+                  entityClass === SesionInduccionEntity
+                    ? requisitos.sesiones
+                    : [],
+                ),
+              ),
+              findBy: jest.fn(() =>
+                Promise.resolve(
+                  entityClass === AsistenciaInduccionEntity
+                    ? requisitos.asistidas.map((id) => ({
+                        sesionInduccionId: id,
+                      }))
+                    : [],
+                ),
+              ),
+            })),
           };
           return await cb(manager);
         },
@@ -689,34 +726,56 @@ describe('UbicacionService', () => {
   });
 
   describe('P-14 & Regla de Habilitacion de Campo', () => {
-    it('mantiene habilitado_campo en FALSE si no cumple poliza validada e induccion completada', async () => {
-      const dto: AsignarUbicacionDto = {
-        id_usuario: 999,
-        id_proyecto: 1,
-        semestre: '2/2026',
-        condicion: CondicionVoluntario.NUEVO,
-        horario_comprometido: 'Miercoles 14:00 - 18:00',
-        poliza_validada: true,
-        induccion_completada: false,
-      };
+    const dtoAsignacion: AsignarUbicacionDto = {
+      id_usuario: 999,
+      id_proyecto: 1,
+      semestre: '2/2026',
+      condicion: CondicionVoluntario.NUEVO,
+      horario_comprometido: 'Miercoles 14:00 - 18:00',
+    };
 
-      const res = await service.asignarUbicacion(dto);
+    it('RF-07: sin póliza aprobada ni inducción en la BD, habilitado_campo queda en FALSE', async () => {
+      const res = await service.asignarUbicacion(dtoAsignacion);
+      expect(res.poliza_validada).toBe(false);
+      expect(res.induccion_completada).toBe(false);
       expect(res.habilitado_campo).toBe(false);
     });
 
-    it('establece habilitado_campo en TRUE solo cuando poliza_validada e induccion_completada son TRUE', async () => {
-      const dto: AsignarUbicacionDto = {
-        id_usuario: 999,
-        id_proyecto: 1,
-        semestre: '2/2026',
-        condicion: CondicionVoluntario.NUEVO,
-        horario_comprometido: 'Viernes 09:00 - 13:00',
-        poliza_validada: true,
-        induccion_completada: true,
+    it('RF-07: con póliza aprobada pero inducción incompleta, habilitado_campo queda en FALSE', async () => {
+      requisitos = {
+        polizaAprobada: true,
+        sesiones: [
+          { id: 1, proyectoId: null },
+          { id: 2, proyectoId: 1 },
+        ],
+        asistidas: [1],
       };
+      const res = await service.asignarUbicacion(dtoAsignacion);
+      expect(res.poliza_validada).toBe(true);
+      expect(res.induccion_completada).toBe(false);
+      expect(res.habilitado_campo).toBe(false);
+    });
 
-      const res = await service.asignarUbicacion(dto);
+    it('RF-07: habilita campo solo con póliza aprobada y todas las sesiones aplicables asistidas', async () => {
+      requisitos = {
+        polizaAprobada: true,
+        // La sesión 3 es de otro proyecto: no aplica a este voluntario.
+        sesiones: [
+          { id: 1, proyectoId: null },
+          { id: 2, proyectoId: 1 },
+          { id: 3, proyectoId: 7 },
+        ],
+        asistidas: [1, 2],
+      };
+      const res = await service.asignarUbicacion(dtoAsignacion);
       expect(res.habilitado_campo).toBe(true);
+    });
+
+    it('RF-07: sin sesiones de inducción programadas la inducción no cuenta como completa', async () => {
+      requisitos = { polizaAprobada: true, sesiones: [], asistidas: [] };
+      const res = await service.asignarUbicacion(dtoAsignacion);
+      expect(res.induccion_completada).toBe(false);
+      expect(res.habilitado_campo).toBe(false);
     });
 
     it('rechaza asignacion si el voluntario ya cuenta con asignacion activa en el semestre', async () => {

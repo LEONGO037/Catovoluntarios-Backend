@@ -68,6 +68,23 @@ export interface ProyectoConOcupacion {
   updatedAt: Date;
 }
 
+export interface ProyectoPublico {
+  id: number;
+  nombre: string;
+  institucion: string | null;
+  zona: string | null;
+  poblacion: string | null;
+  actividades: string | null;
+  pasajePorDia: number;
+  cuposDisponibles: number;
+  convenioVigente: boolean;
+}
+
+export interface ProyectosPublicosResponse {
+  semestre: string;
+  proyectos: ProyectoPublico[];
+}
+
 @Injectable()
 export class ProyectosService {
   private readonly logger = new Logger(ProyectosService.name);
@@ -114,6 +131,59 @@ export class ProyectosService {
     }
 
     return '2/2026';
+  }
+
+  /**
+   * Portal público: proyectos activos de la gestión activa, sin datos de contacto
+   * del supervisor ni del encargado (solo lo que un postulante necesita para elegir).
+   */
+  async listarPublicos(): Promise<ProyectosPublicosResponse> {
+    const semestre = await this.obtenerGestionActiva();
+    const filas: Array<{
+      id: number;
+      nombre: string;
+      institucion: string | null;
+      zona: string | null;
+      poblacion: string | null;
+      actividades: string | null;
+      pasaje: string | null;
+      cupo_maximo: number;
+      cupo_ocupado: number;
+      convenio_vigente: boolean;
+    }> = await this.proyectoRepository.manager.query(
+      `SELECT p.id,
+              p.nombre_proyecto AS nombre,
+              i.nombre AS institucion,
+              p.macrodistrito_zona AS zona,
+              p.poblacion_objetivo AS poblacion,
+              p.actividades_semestre_actual AS actividades,
+              p.monto_pasaje_por_dia AS pasaje,
+              p.cupo_maximo,
+              p.cupo_ocupado,
+              (p.fecha_fin_convenio IS NULL OR p.fecha_fin_convenio >= CURRENT_DATE) AS convenio_vigente
+         FROM proyectos_receptores p
+         LEFT JOIN instituciones i ON i.id = p.id_institucion
+        WHERE p.activo AND p.semestre = $1
+        ORDER BY p.nombre_proyecto`,
+      [semestre],
+    );
+    return {
+      semestre,
+      proyectos: filas.map((f) => ({
+        id: f.id,
+        nombre: f.nombre,
+        institucion: f.institucion,
+        zona: f.zona,
+        poblacion: f.poblacion,
+        actividades: f.actividades,
+        pasajePorDia: Number(f.pasaje ?? 0),
+        cuposDisponibles: Math.max(
+          0,
+          (f.cupo_maximo ?? 0) - (f.cupo_ocupado ?? 0),
+        ),
+        convenioVigente: Boolean(f.convenio_vigente),
+      })),
+    };
   }
 
   private parseHorarios(raw: unknown): HorarioAtencionProyecto[] {
@@ -194,14 +264,14 @@ export class ProyectosService {
       gestion: p.semestre || '2/2026',
       nombre_proyecto: p.nombre_proyecto,
       direccion_exacta: p.direccion_exacta,
-      macrodistrito_zona: p.macrodistrito_zona,
-      nombre_supervisor_centro: p.nombre_supervisor_centro,
-      telefono_contacto: p.telefono_contacto,
+      macrodistrito_zona: p.macrodistrito_zona ?? '',
+      nombre_supervisor_centro: p.nombre_supervisor_centro ?? '',
+      telefono_contacto: p.telefono_contacto ?? '',
       correo: p.correo || '',
       fecha_inicio_convenio: p.fecha_inicio_convenio || '',
       fecha_fin_convenio: p.fecha_fin_convenio || '',
-      poblacion_objetivo: p.poblacion_objetivo,
-      actividades_semestre_actual: p.actividades_semestre_actual,
+      poblacion_objetivo: p.poblacion_objetivo ?? '',
+      actividades_semestre_actual: p.actividades_semestre_actual ?? '',
       monto_pasaje_fijo: Number(p.monto_pasaje_fijo),
       cupo_maximo_voluntarios: p.cupo_maximo_voluntarios,
       catolider_titular_id: p.catolider_titular_id ?? null,

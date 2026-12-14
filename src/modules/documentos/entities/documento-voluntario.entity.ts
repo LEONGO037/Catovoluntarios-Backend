@@ -19,7 +19,11 @@ export enum EstadoDocumento {
 }
 
 @Entity('documentos_voluntario')
-@Index('idx_documentos_usuario_gestion_tipo', ['userId', 'semestre', 'tipoDocumento'])
+@Index('idx_documentos_usuario_gestion_tipo', [
+  'userId',
+  'semestre',
+  'tipoDocumento',
+])
 @Index('idx_documentos_gestion_envio', ['semestre', 'enviadoRevisionEn'])
 export class DocumentoVoluntarioEntity extends BaseEntity {
   @Column({ type: 'int', name: 'user_id' })
@@ -29,7 +33,7 @@ export class DocumentoVoluntarioEntity extends BaseEntity {
   @JoinColumn({ name: 'user_id' })
   usuario: UserEntity;
 
-  @Column({ type: 'varchar', length: 20, default: '2/2026' })
+  @Column({ type: 'varchar', length: 20 })
   semestre: string;
 
   @Column({
@@ -42,16 +46,31 @@ export class DocumentoVoluntarioEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 1000, name: 'archivo_url' })
   archivoUrl: string;
 
-  @Column({ type: 'varchar', length: 255, name: 'nombre_archivo_original', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 255,
+    name: 'nombre_archivo_original',
+    nullable: true,
+  })
   nombreArchivoOriginal?: string;
 
-  @Column({ type: 'varchar', length: 50, name: 'numero_poliza', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    name: 'numero_poliza',
+    nullable: true,
+  })
   numeroPoliza: string | null;
 
   @Column({ type: 'varchar', length: 50, name: 'id_poliza', nullable: true })
   idPoliza: string | null;
 
-  @Column({ type: 'varchar', length: 50, name: 'numero_certificado', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 50,
+    name: 'numero_certificado',
+    nullable: true,
+  })
   numeroCertificado: string | null;
 
   @Column({ type: 'date', name: 'vigencia_inicio', nullable: true })
@@ -76,9 +95,17 @@ export class DocumentoVoluntarioEntity extends BaseEntity {
   @Column({ type: 'int', name: 'validado_por', nullable: true })
   validadoPor: number | null;
 
-  @Column({ type: 'timestamp with time zone', name: 'fecha_validacion', nullable: true })
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'fecha_validacion',
+    nullable: true,
+  })
   fechaValidacion: Date | null;
 
-  @Column({ type: 'timestamp with time zone', name: 'enviado_revision_en', nullable: true })
+  @Column({
+    type: 'timestamp with time zone',
+    name: 'enviado_revision_en',
+    nullable: true,
+  })
   enviadoRevisionEn: Date | null;
 }

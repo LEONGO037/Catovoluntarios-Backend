@@ -12,13 +12,16 @@ export class PremioHistoricoEntity extends BaseEntity {
   @JoinColumn({ name: 'id_usuario' })
   usuario: UserEntity;
 
-  @Column({ type: 'varchar', length: 20, default: '2/2026' })
+  @Column({ type: 'varchar', length: 20 })
   semestre: string;
 
   @Column({ type: 'int', name: 'proyecto_id', nullable: true })
   proyectoId?: number;
 
-  @ManyToOne(() => ProyectoReceptorEntity, { nullable: true, onDelete: 'SET NULL' })
+  @ManyToOne(() => ProyectoReceptorEntity, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
   @JoinColumn({ name: 'proyecto_id' })
   proyecto?: ProyectoReceptorEntity;
 

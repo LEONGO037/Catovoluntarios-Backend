@@ -1,5 +1,6 @@
 import { EstadoCitaEntrevista } from '../../../src/modules/entrevistas/enums/entrevistas.enums';
 import { NotificadorCitasService } from '../../../src/modules/entrevistas/notificaciones/notificador-citas.service';
+import type { NotificacionesService } from '../../../src/modules/notificaciones/notificaciones.service';
 import {
   ADMIN,
   CATOLIDER_UNO,
@@ -11,24 +12,34 @@ import {
 } from '../dobles/entrevistas.dobles';
 
 /**
- * El adaptador real es una función vacía pendiente de M01 (Leonardo Delgado);
- * aquí se usa un doble para verificar cuándo y con qué datos lo invoca M03.
+ * El adaptador escribe en notificaciones_sistema mediante NotificacionesService (M01).
+ * En las pruebas de flujo se usa un doble para verificar cuándo y con qué datos lo invoca M03.
  */
 describe('Avisos de citas a través de NotificadorCitasService (unitarias, adaptador simulado)', () => {
   beforeEach(() => fijarAhora());
   afterEach(() => jest.restoreAllMocks());
 
-  it('el adaptador pendiente de M01 no hace nada ni falla', async () => {
-    await expect(
-      new NotificadorCitasService().notificar({
-        destinatarioId: 1,
-        titulo: 't',
-        mensaje: 'm',
-        tipo: 'CITA_AGENDADA',
-        enlace: '/entrevistas',
-        gestion: '2/2026',
-      }),
-    ).resolves.toBeUndefined();
+  it('el adaptador guarda el aviso en notificaciones_sistema vía NotificacionesService', async () => {
+    const crear = jest.fn().mockResolvedValue(undefined);
+    const adaptador = new NotificadorCitasService({
+      crear,
+    } as unknown as NotificacionesService);
+    await adaptador.notificar({
+      destinatarioId: 1,
+      titulo: 't',
+      mensaje: 'm',
+      tipo: 'CITA_AGENDADA',
+      enlace: '/entrevistas',
+      gestion: '2/2026',
+    });
+    expect(crear).toHaveBeenCalledWith({
+      userId: 1,
+      titulo: 't',
+      mensaje: 'm',
+      tipo: 'CITA_AGENDADA',
+      enlaceDestino: '/entrevistas',
+      semestre: '2/2026',
+    });
   });
 
   it('al agendar avisa solo al postulante (aún no hay entrevistador) después de guardar', async () => {

@@ -31,7 +31,12 @@ export class NotificacionEntity {
   @Column({ type: 'boolean', default: false })
   leida: boolean;
 
-  @Column({ name: 'enlace_destino', type: 'varchar', length: 255, nullable: true })
+  @Column({
+    name: 'enlace_destino',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
   enlaceDestino: string | null;
 
   @CreateDateColumn({ name: 'fecha_creacion', type: 'timestamptz' })

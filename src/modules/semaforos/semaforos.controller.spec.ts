@@ -54,10 +54,19 @@ describe('SemaforosController', () => {
         colorSemaforo: 'Verde',
         observacionesDesempeno: 'Buen desempeño.',
       };
-      mockSemaforosService.guardarReporteSemaforo.mockResolvedValue({ id: 1, ...dto });
+      mockSemaforosService.guardarReporteSemaforo.mockResolvedValue({
+        id: 1,
+        ...dto,
+      });
 
-      const res = await controller.guardarReporte(dto, { id: 10, rol: Role.CATOLIDER });
-      expect(mockSemaforosService.guardarReporteSemaforo).toHaveBeenCalledWith(dto, 10);
+      const res = await controller.guardarReporte(dto, {
+        id: 10,
+        rol: Role.CATOLIDER,
+      });
+      expect(mockSemaforosService.guardarReporteSemaforo).toHaveBeenCalledWith(
+        dto,
+        10,
+      );
       expect(res).toHaveProperty('id', 1);
     });
 
@@ -67,8 +76,13 @@ describe('SemaforosController', () => {
         voluntarios: [],
       });
 
-      const res = await controller.obtenerPorProyecto(1, { mes: 'Septiembre', anio: 2026 });
-      expect(mockSemaforosService.obtenerReportesPorProyecto).toHaveBeenCalledWith(1, 'Septiembre', 2026, undefined);
+      const res = await controller.obtenerPorProyecto(1, {
+        mes: 'Septiembre',
+        anio: 2026,
+      });
+      expect(
+        mockSemaforosService.obtenerReportesPorProyecto,
+      ).toHaveBeenCalledWith(1, 'Septiembre', 2026, undefined);
       expect(res.proyecto.nombre).toBe('Hogar San Ramón');
     });
 
@@ -82,7 +96,10 @@ describe('SemaforosController', () => {
         morados: 1,
       });
 
-      const res = await controller.obtenerResumenMes({ mes: 'Septiembre', anio: 2026 });
+      const res = await controller.obtenerResumenMes({
+        mes: 'Septiembre',
+        anio: 2026,
+      });
       expect(res.total).toBe(12);
       expect(res.verdes).toBe(8);
     });
@@ -96,7 +113,9 @@ describe('SemaforosController', () => {
       });
 
       const res = await controller.obtenerBaseMadre({ nivel: 'SUPER_PRO' });
-      expect(mockSemaforosService.obtenerBaseMadre).toHaveBeenCalledWith({ nivel: 'SUPER_PRO' });
+      expect(mockSemaforosService.obtenerBaseMadre).toHaveBeenCalledWith({
+        nivel: 'SUPER_PRO',
+      });
       expect(res.kpis.totalHistoricos).toBe(418);
     });
 
@@ -136,9 +155,15 @@ describe('SemaforosController', () => {
         bloque4ObservacionesSugerenciasLibres: 'Excelente experiencia.',
         nombreResponsableLlenado: 'Miriam Salinas',
       };
-      mockSemaforosService.registrarFeedbackProyecto.mockResolvedValue({ id: 1, ...dto });
+      mockSemaforosService.registrarFeedbackProyecto.mockResolvedValue({
+        id: 1,
+        ...dto,
+      });
 
-      const res = await controller.registrarFeedback(dto, { id: 10, rol: Role.ENCARGADO_RECEPTOR });
+      const res = await controller.registrarFeedback(dto, {
+        id: 10,
+        rol: Role.ENCARGADO_RECEPTOR,
+      });
       expect(res.id).toBe(1);
     });
 
@@ -149,12 +174,19 @@ describe('SemaforosController', () => {
         textoPreformateadoCopiar: 'CERTIFICADO...',
       });
 
-      const res = await controller.generarPlantillaCertificado(1, '2/2026', { id: 1, rol: Role.VOLUNTARIO });
+      const res = await controller.generarPlantillaCertificado(1, '2/2026', {
+        id: 1,
+        rol: Role.VOLUNTARIO,
+      });
       expect(res.textoPreformateadoCopiar).toContain('CERTIFICADO');
     });
 
     it('subirCertificadoFundacion debe invocar el servicio de certificados de fundación', async () => {
-      const fakeFile = { originalname: 'Fundacion_Cert.pdf' } as any;
+      const fakeFile = {
+        originalname: 'Fundacion_Cert.pdf',
+      } as unknown as Parameters<
+        typeof controller.subirCertificadoFundacion
+      >[0];
       mockSemaforosService.subirCertificadoFundacion.mockResolvedValue({
         id: 1,
         nombreArchivo: 'Fundacion_Cert.pdf',
@@ -162,30 +194,61 @@ describe('SemaforosController', () => {
 
       const res = await controller.subirCertificadoFundacion(
         fakeFile,
-        1,
+        '1',
         3,
         { id: 10, rol: Role.ADMIN_PASTORAL },
         '2/2026',
         'Todo en orden',
       );
-      expect(mockSemaforosService.subirCertificadoFundacion).toHaveBeenCalledWith(
+      expect(
+        mockSemaforosService.subirCertificadoFundacion,
+      ).toHaveBeenCalledWith(
         fakeFile,
         1,
         3,
         '2/2026',
         10,
         'Todo en orden',
+        undefined,
       );
       expect(res.id).toBe(1);
     });
 
-    it('obtenerCertificadosFundacionProyecto debe invocar el servicio', async () => {
-      mockSemaforosService.obtenerCertificadosFundacionPorProyecto.mockResolvedValue([
-        { id: 1, nombreArchivo: 'Cert.pdf' },
-      ]);
+    it('subirCertificadoFundacion convierte la calificación de la institución (multipart) a número', async () => {
+      const fakeFile = {
+        originalname: 'Fundacion_Cert.pdf',
+      } as unknown as Parameters<
+        typeof controller.subirCertificadoFundacion
+      >[0];
+      mockSemaforosService.subirCertificadoFundacion.mockResolvedValue({
+        id: 2,
+      });
+      await controller.subirCertificadoFundacion(
+        fakeFile,
+        '1',
+        3,
+        { id: 10, rol: Role.ADMIN_PASTORAL },
+        '2/2026',
+        undefined,
+        '4',
+      );
+      expect(
+        mockSemaforosService.subirCertificadoFundacion,
+      ).toHaveBeenLastCalledWith(fakeFile, 1, 3, '2/2026', 10, undefined, 4);
+    });
 
-      const res = await controller.obtenerCertificadosFundacionProyecto(1, '2/2026');
-      expect(mockSemaforosService.obtenerCertificadosFundacionPorProyecto).toHaveBeenCalledWith(1, '2/2026');
+    it('obtenerCertificadosFundacionProyecto debe invocar el servicio', async () => {
+      mockSemaforosService.obtenerCertificadosFundacionPorProyecto.mockResolvedValue(
+        [{ id: 1, nombreArchivo: 'Cert.pdf' }],
+      );
+
+      const res = await controller.obtenerCertificadosFundacionProyecto(
+        1,
+        '2/2026',
+      );
+      expect(
+        mockSemaforosService.obtenerCertificadosFundacionPorProyecto,
+      ).toHaveBeenCalledWith(1, '2/2026');
       expect(res).toHaveLength(1);
     });
   });

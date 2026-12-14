@@ -27,7 +27,10 @@ export class PostulacionEntity extends BaseEntity {
   @Column({ type: 'int', name: 'user_id', nullable: true })
   userId?: number;
 
-  @ManyToOne(() => UserEntity, (user) => user.postulaciones, { onDelete: 'CASCADE', nullable: true })
+  @ManyToOne(() => UserEntity, (user) => user.postulaciones, {
+    onDelete: 'CASCADE',
+    nullable: true,
+  })
   @JoinColumn({ name: 'user_id' })
   usuario?: UserEntity;
 
@@ -42,14 +45,29 @@ export class PostulacionEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 100, nullable: true })
   nombres?: string;
 
-  @Column({ type: 'varchar', length: 100, name: 'primer_apellido', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    name: 'primer_apellido',
+    nullable: true,
+  })
   primerApellido?: string;
 
-  @Column({ type: 'varchar', length: 100, nullable: true, name: 'segundo_apellido' })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+    name: 'segundo_apellido',
+  })
   segundoApellido?: string;
 
   @Index()
-  @Column({ type: 'varchar', length: 20, default: 'CI', name: 'tipo_documento' })
+  @Column({
+    type: 'varchar',
+    length: 20,
+    default: 'CI',
+    name: 'tipo_documento',
+  })
   tipoDocumento: string;
 
   @Index()
@@ -85,16 +103,31 @@ export class PostulacionEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 20, nullable: true })
   celular?: string;
 
-  @Column({ type: 'varchar', length: 150, name: 'correo_electronico', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 150,
+    name: 'correo_electronico',
+    nullable: true,
+  })
   correoElectronico?: string;
 
   @Column({ type: 'varchar', length: 150, default: 'N/A', nullable: true })
   carrera: string;
 
-  @Column({ type: 'varchar', length: 150, nullable: true, name: 'unidad_trabajo' })
+  @Column({
+    type: 'varchar',
+    length: 150,
+    nullable: true,
+    name: 'unidad_trabajo',
+  })
   unidadTrabajo?: string;
 
-  @Column({ type: 'varchar', length: 200, name: 'zona_residencia', default: 'Central' })
+  @Column({
+    type: 'varchar',
+    length: 200,
+    name: 'zona_residencia',
+    default: 'Central',
+  })
   zonaResidencia: string;
 
   @Column({ type: 'int', name: 'numero_materias', default: 0 })
@@ -112,13 +145,22 @@ export class PostulacionEntity extends BaseEntity {
   @Column({ type: 'text', nullable: true, name: 'detalle_actividades' })
   detalleActividades?: string;
 
-  @Column({ type: 'boolean', default: false, name: 'experiencia_voluntariado_previa' })
+  @Column({
+    type: 'boolean',
+    default: false,
+    name: 'experiencia_voluntariado_previa',
+  })
   experienciaVoluntariadoPrevia: boolean;
 
   @Column({ type: 'text', nullable: true, name: 'detalle_experiencia' })
   detalleExperiencia?: string;
 
-  @Column({ type: 'jsonb', default: () => "'[]'", name: 'habilidades_destacadas', nullable: true })
+  @Column({
+    type: 'jsonb',
+    default: () => "'[]'",
+    name: 'habilidades_destacadas',
+    nullable: true,
+  })
   habilidadesDestacadas?: string[];
 
   @Column({ type: 'text', nullable: true, name: 'habilidades_otras' })
@@ -127,19 +169,41 @@ export class PostulacionEntity extends BaseEntity {
   @Column({ type: 'boolean', default: false, name: 'conocimiento_computacion' })
   conocimientoComputacion: boolean;
 
-  @Column({ type: 'jsonb', default: () => "'[]'", name: 'tres_palabras_personalidad', nullable: true })
+  @Column({
+    type: 'jsonb',
+    default: () => "'[]'",
+    name: 'tres_palabras_personalidad',
+    nullable: true,
+  })
   tresPalabrasPersonalidad?: string[];
 
-  @Column({ type: 'text', nullable: true, name: 'alergias_condiciones_medicas' })
+  @Column({
+    type: 'text',
+    nullable: true,
+    name: 'alergias_condiciones_medicas',
+  })
   alergiasCondicionesMedicas?: string;
 
-  @Column({ type: 'jsonb', default: () => "'[]'", name: 'poblaciones_interes', nullable: true })
+  @Column({
+    type: 'jsonb',
+    default: () => "'[]'",
+    name: 'poblaciones_interes',
+    nullable: true,
+  })
   poblacionesInteres?: string[];
 
-  @Column({ type: 'boolean', default: false, name: 'requiere_autorizacion_padres' })
+  @Column({
+    type: 'boolean',
+    default: false,
+    name: 'requiere_autorizacion_padres',
+  })
   requiereAutorizacionPadres: boolean;
 
-  @Column({ type: 'boolean', default: false, name: 'autorizacion_padres_confirmada' })
+  @Column({
+    type: 'boolean',
+    default: false,
+    name: 'autorizacion_padres_confirmada',
+  })
   autorizacionPadresConfirmada: boolean;
 
   @Column({ type: 'boolean', default: true, name: 'compromiso_aceptado' })
@@ -163,6 +227,6 @@ export class PostulacionEntity extends BaseEntity {
   @Column({ type: 'text', nullable: true, name: 'observaciones_postulacion' })
   observacionesPostulacion?: string;
 
-  @Column({ type: 'varchar', length: 20, default: '2/2026' })
+  @Column({ type: 'varchar', length: 20 })
   semestre: string;
 }

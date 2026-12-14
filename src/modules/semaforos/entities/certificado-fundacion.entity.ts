@@ -19,7 +19,7 @@ export class CertificadoFundacionEntity extends BaseEntity {
   @JoinColumn({ name: 'id_usuario' })
   usuario: UserEntity;
 
-  @Column({ type: 'varchar', length: 20, default: '2/2026' })
+  @Column({ type: 'varchar', length: 20 })
   semestre: string;
 
   @Column({ type: 'varchar', length: 1000, name: 'url_pdf' })
@@ -37,4 +37,12 @@ export class CertificadoFundacionEntity extends BaseEntity {
 
   @Column({ type: 'text', nullable: true })
   observaciones?: string;
+
+  /** Calificación de la institución receptora al voluntario (1 a 5). CHECK en DatabaseFinalDesign.sql. */
+  @Column({
+    type: 'smallint',
+    name: 'calificacion_institucion',
+    nullable: true,
+  })
+  calificacionInstitucion?: number | null;
 }

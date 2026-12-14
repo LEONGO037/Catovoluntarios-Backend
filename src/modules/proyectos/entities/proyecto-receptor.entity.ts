@@ -44,7 +44,7 @@ export class ProyectoReceptorEntity {
   @JoinColumn({ name: 'id_institucion' })
   institucion?: InstitucionEntity | null;
 
-  @Column({ type: 'varchar', length: 20, name: 'semestre', default: '2/2026' })
+  @Column({ type: 'varchar', length: 20, name: 'semestre' })
   semestre: string;
 
   get gestion(): string {
@@ -90,21 +90,21 @@ export class ProyectoReceptorEntity {
     type: 'varchar',
     length: 100,
     name: 'macrodistrito_zona',
-    default: 'Centro',
+    nullable: true,
   })
-  macrodistrito_zona: string;
+  macrodistrito_zona: string | null;
 
-  get macrodistritoZona(): string {
+  get macrodistritoZona(): string | null {
     return this.macrodistrito_zona;
   }
-  set macrodistritoZona(val: string) {
+  set macrodistritoZona(val: string | null) {
     this.macrodistrito_zona = val;
   }
 
-  get zona(): string {
+  get zona(): string | null {
     return this.macrodistrito_zona;
   }
-  set zona(val: string) {
+  set zona(val: string | null) {
     this.macrodistrito_zona = val;
   }
 
@@ -115,35 +115,35 @@ export class ProyectoReceptorEntity {
     type: 'varchar',
     length: 150,
     name: 'supervisor_nombre',
-    default: 'Supervisor Asignado',
+    nullable: true,
   })
-  supervisor_nombre: string;
+  supervisor_nombre: string | null;
 
-  get supervisorNombre(): string {
+  get supervisorNombre(): string | null {
     return this.supervisor_nombre;
   }
-  set supervisorNombre(val: string) {
+  set supervisorNombre(val: string | null) {
     this.supervisor_nombre = val;
   }
 
-  get nombre_supervisor_centro(): string {
+  get nombre_supervisor_centro(): string | null {
     return this.supervisor_nombre;
   }
-  set nombre_supervisor_centro(val: string) {
+  set nombre_supervisor_centro(val: string | null) {
     this.supervisor_nombre = val;
   }
 
-  get contactoNombre(): string {
+  get contactoNombre(): string | null {
     return this.supervisor_nombre;
   }
-  set contactoNombre(val: string) {
+  set contactoNombre(val: string | null) {
     this.supervisor_nombre = val;
   }
 
-  get contacto_nombre(): string {
+  get contacto_nombre(): string | null {
     return this.supervisor_nombre;
   }
-  set contacto_nombre(val: string) {
+  set contacto_nombre(val: string | null) {
     this.supervisor_nombre = val;
   }
 
@@ -151,35 +151,35 @@ export class ProyectoReceptorEntity {
     type: 'varchar',
     length: 30,
     name: 'supervisor_telefono',
-    default: '70000000',
+    nullable: true,
   })
-  supervisor_telefono: string;
+  supervisor_telefono: string | null;
 
-  get supervisorTelefono(): string {
+  get supervisorTelefono(): string | null {
     return this.supervisor_telefono;
   }
-  set supervisorTelefono(val: string) {
+  set supervisorTelefono(val: string | null) {
     this.supervisor_telefono = val;
   }
 
-  get telefono_contacto(): string {
+  get telefono_contacto(): string | null {
     return this.supervisor_telefono;
   }
-  set telefono_contacto(val: string) {
+  set telefono_contacto(val: string | null) {
     this.supervisor_telefono = val;
   }
 
-  get contactoTelefono(): string {
+  get contactoTelefono(): string | null {
     return this.supervisor_telefono;
   }
-  set contactoTelefono(val: string) {
+  set contactoTelefono(val: string | null) {
     this.supervisor_telefono = val;
   }
 
-  get contacto_telefono(): string {
+  get contacto_telefono(): string | null {
     return this.supervisor_telefono;
   }
-  set contacto_telefono(val: string) {
+  set contacto_telefono(val: string | null) {
     this.supervisor_telefono = val;
   }
 
@@ -188,7 +188,6 @@ export class ProyectoReceptorEntity {
     length: 150,
     name: 'correo',
     nullable: true,
-    default: 'centro@pastoral.ucb.edu.bo',
   })
   correo?: string;
 
@@ -238,27 +237,27 @@ export class ProyectoReceptorEntity {
       : undefined;
   }
 
-  @Column({ type: 'text', name: 'poblacion_objetivo', default: 'General' })
-  poblacion_objetivo: string;
+  @Column({ type: 'text', name: 'poblacion_objetivo', nullable: true })
+  poblacion_objetivo: string | null;
 
-  get poblacionObjetivo(): string {
+  get poblacionObjetivo(): string | null {
     return this.poblacion_objetivo;
   }
-  set poblacionObjetivo(val: string) {
+  set poblacionObjetivo(val: string | null) {
     this.poblacion_objetivo = val;
   }
 
   @Column({
     type: 'text',
     name: 'actividades_semestre_actual',
-    default: 'Apoyo y acompañamiento',
+    nullable: true,
   })
-  actividades_semestre_actual: string;
+  actividades_semestre_actual: string | null;
 
-  get actividadesSemestreActual(): string {
+  get actividadesSemestreActual(): string | null {
     return this.actividades_semestre_actual;
   }
-  set actividadesSemestreActual(val: string) {
+  set actividadesSemestreActual(val: string | null) {
     this.actividades_semestre_actual = val;
   }
 
