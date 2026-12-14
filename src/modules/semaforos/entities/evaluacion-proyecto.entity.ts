@@ -34,14 +34,28 @@ export class EvaluacionProyectoEntity extends BaseEntity {
   solicitaContinuidadConvenio: boolean;
 
   @Column({
+    type: 'varchar',
+    length: 20,
+    default: 'SIN_ENVIAR',
+  })
+  estado: 'SIN_ENVIAR' | 'BORRADOR' | 'ENVIADO';
+
+  @Column({
     type: 'int',
     name: 'cupos_solicitados_proximo_semestre',
-    default: 20,
+    nullable: true,
   })
-  cuposSolicitadosProximoSemestre: number;
+  cuposSolicitadosProximoSemestre: number | null;
 
-  @Column({ type: 'text', name: 'bloque4_observaciones_sugerencias_libres' })
-  bloque4ObservacionesSugerenciasLibres: string;
+  @Column({ type: 'text', name: 'justificacion_continuidad', nullable: true })
+  justificacionContinuidad: string | null;
+
+  @Column({
+    type: 'text',
+    name: 'bloque4_observaciones_sugerencias_libres',
+    nullable: true,
+  })
+  bloque4ObservacionesSugerenciasLibres: string | null;
 
   @Column({ type: 'varchar', length: 150, name: 'nombre_responsable_llenado' })
   nombreResponsableLlenado: string;

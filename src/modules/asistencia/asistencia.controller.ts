@@ -172,10 +172,9 @@ export class AsistenciaController {
   }
 }
 
-/** M06 · P-17: planillas contables de reposición de pasajes (exclusivo Pastoral). */
+/** M06 · P-17: planillas contables de reposición de pasajes. */
 @Controller('pasajes')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.ADMIN_PASTORAL)
 export class PasajesController {
   constructor(
     private readonly pasajes: PasajesService,
@@ -183,12 +182,14 @@ export class PasajesController {
   ) {}
 
   @Get('resumen')
+  @Roles(Role.ADMIN_PASTORAL)
   resumen(@Query() filtro: FiltroMesDto) {
     const { mes, anio } = mesActual(filtro);
     return this.pasajes.resumenMes(mes, anio, filtro.semestre);
   }
 
   @Get('planilla-macro')
+  @Roles(Role.ADMIN_PASTORAL)
   planillaMacro(@Query() filtro: FiltroProyectoMesDto) {
     const { mes, anio } = mesActual(filtro);
     return this.pasajes.planillaMacro(
@@ -201,6 +202,7 @@ export class PasajesController {
 
   /** Descarga la planilla macro del proyecto con una hoja individual por voluntario (.xlsx). */
   @Get('planilla-macro/excel')
+  @Roles(Role.ADMIN_PASTORAL)
   async planillaMacroExcel(
     @Query() filtro: FiltroProyectoMesDto,
   ): Promise<StreamableFile> {
@@ -236,7 +238,9 @@ export class PasajesController {
   }
 
   @Get('planilla-individual/:voluntarioId')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.ENCARGADO_RECEPTOR)
   planillaIndividual(
+    @GetUser() user: RequestUser,
     @Param('voluntarioId', ParseIntPipe) voluntarioId: number,
     @Query() filtro: FiltroMesProyectoOpcionalDto,
   ) {
@@ -247,11 +251,14 @@ export class PasajesController {
       anio,
       filtro.proyectoId,
       filtro.semestre,
+      { id: user.id, rol: user.rol as Role },
     );
   }
 
   @Get('planilla-individual/:voluntarioId/excel')
+  @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.ENCARGADO_RECEPTOR)
   async planillaIndividualExcel(
+    @GetUser() user: RequestUser,
     @Param('voluntarioId', ParseIntPipe) voluntarioId: number,
     @Query() filtro: FiltroMesProyectoOpcionalDto,
   ): Promise<StreamableFile> {
@@ -262,6 +269,7 @@ export class PasajesController {
       anio,
       filtro.proyectoId,
       filtro.semestre,
+      { id: user.id, rol: user.rol as Role },
     );
     const buffer = await this.excel.individual(
       ind.voluntario,
@@ -277,6 +285,7 @@ export class PasajesController {
 
   /** Registra que la planilla del mes fue firmada (Recibí conforme) o desembolsada. */
   @Patch('estado-pago')
+  @Roles(Role.ADMIN_PASTORAL)
   estadoPago(@Body() dto: ActualizarEstadoPagoDto) {
     return this.pasajes.actualizarEstadoPago(
       dto.proyectoId,

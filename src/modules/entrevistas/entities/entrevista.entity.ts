@@ -93,4 +93,18 @@ export class EntrevistaEntity {
     nullable: true,
   })
   fichaFinalizadaEn: Date | null;
+
+  // ---- Migración 1795392000019: Guía oficial + múltiples proyectos sugeridos ----
+  @Column({ type: 'jsonb', name: 'respuestas_guia', nullable: true })
+  respuestasGuia: Record<string, string> | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  religion: string | null;
+
+  @Column({
+    type: 'jsonb',
+    name: 'proyectos_sugeridos_ids',
+    default: () => "'[]'::jsonb",
+  })
+  proyectosSugeridosIds: number[];
 }

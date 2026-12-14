@@ -1226,13 +1226,33 @@ export class SemaforosService {
     dto: CreateFeedbackProyectoDto,
     supervisorId: number,
   ): Promise<EvaluacionProyectoEntity> {
-    if (!dto.bloque4ObservacionesSugerenciasLibres.trim()) {
-      throw new BadRequestException('Las observaciones son obligatorias.');
-    }
-    if (dto.voluntariosCulminados > dto.voluntariosRecibidos) {
+    const esBorrador = dto.estado === 'BORRADOR';
+    const recibidos = dto.voluntariosRecibidos ?? 0;
+    const culminados = dto.voluntariosCulminados ?? 0;
+    if (culminados > recibidos) {
       throw new BadRequestException(
         'La cantidad de voluntarios que culminaron supera la cantidad recibida.',
       );
+    }
+    const continua = dto.solicitaContinuidadConvenio ?? true;
+    if (!esBorrador) {
+      if (!dto.bloque4ObservacionesSugerenciasLibres?.trim()) {
+        throw new BadRequestException('Las observaciones son obligatorias.');
+      }
+      if (!dto.justificacionContinuidad?.trim()) {
+        throw new BadRequestException(
+          'La justificación sobre la continuidad del convenio es obligatoria.',
+        );
+      }
+      if (
+        continua &&
+        (!dto.cuposSolicitadosProximoSemestre ||
+          dto.cuposSolicitadosProximoSemestre < 1)
+      ) {
+        throw new BadRequestException(
+          'Indica los cupos solicitados para el próximo semestre.',
+        );
+      }
     }
 
     return this.evaluacionRepo.manager.transaction(async (manager) => {
@@ -1274,31 +1294,50 @@ export class SemaforosService {
         dto.semestre,
         manager,
       );
-      if (existente) {
+      if (existente && existente.estado === 'ENVIADO') {
         throw new ConflictException(
           `Ya llenaste el formulario de informe de este proyecto para el periodo ${dto.semestre}.`,
         );
       }
-      const evaluacion = manager.create(EvaluacionProyectoEntity, {
-        ...dto,
+      const cupos = continua
+        ? (dto.cuposSolicitadosProximoSemestre ?? null)
+        : null;
+      const estadoDestino: 'BORRADOR' | 'ENVIADO' = esBorrador
+        ? 'BORRADOR'
+        : 'ENVIADO';
+      const campos = {
+        proyectoId: proyecto.id,
+        semestre: dto.semestre,
+        estado: estadoDestino,
+        voluntariosRecibidos: recibidos,
+        voluntariosCulminados: culminados,
         calificacionGrupo: dto.calificacionGrupo ?? null,
         calificacionCatolider: dto.calificacionCatolider ?? null,
+        solicitaContinuidadConvenio: continua,
+        cuposSolicitadosProximoSemestre: cupos,
+        justificacionContinuidad: dto.justificacionContinuidad?.trim() || null,
         bloque4ObservacionesSugerenciasLibres:
-          dto.bloque4ObservacionesSugerenciasLibres.trim(),
+          dto.bloque4ObservacionesSugerenciasLibres?.trim() || null,
         nombreResponsableLlenado,
         cargoResponsable,
         documentoRespaldoUrl: dto.documentoRespaldoUrl || null,
-      });
+      };
+      const evaluacion = existente
+        ? Object.assign(existente, campos)
+        : manager.create(EvaluacionProyectoEntity, campos);
       const guardado = await manager.save(evaluacion);
-      await this.notificacionesService.informeProyectoEnviado(
-        {
-          proyectoNombre: proyecto.nombreProyecto,
-          supervisorNombre: guardado.nombreResponsableLlenado,
-          continuaConvenio: guardado.solicitaContinuidadConvenio,
-          semestre: dto.semestre,
-        },
-        manager,
-      );
+      if (!esBorrador) {
+        await this.notificacionesService.informeProyectoEnviado(
+          {
+            proyectoNombre: proyecto.nombreProyecto,
+            supervisorNombre: guardado.nombreResponsableLlenado,
+            continuaConvenio: guardado.solicitaContinuidadConvenio,
+            justificacionContinuidad: guardado.justificacionContinuidad,
+            semestre: dto.semestre,
+          },
+          manager,
+        );
+      }
       return guardado;
     });
   }
@@ -1339,6 +1378,7 @@ export class SemaforosService {
       supervisorId === undefined
         ? proyectos
         : await this.proyectosDelSupervisor(supervisorId, proyectos);
+    const esAdmin = supervisorId === undefined;
     return autorizados
       .filter(
         (proyecto) =>
@@ -1346,14 +1386,19 @@ export class SemaforosService {
           proyectosEnGestion.has(proyecto.id) ||
           informes.has(proyecto.id),
       )
-      .map((proyecto) => ({
-        proyectoId: proyecto.id,
-        nombreProyecto: proyecto.nombreProyecto,
-        supervisorNombre: proyecto.supervisorNombre,
-        semestre: gestion,
-        estado: informes.has(proyecto.id) ? 'ENVIADO' : 'PENDIENTE',
-        informe: informes.get(proyecto.id) ?? null,
-      }));
+      .map((proyecto) => {
+        const evalRow = informes.get(proyecto.id) ?? null;
+        const estadoActual = evalRow?.estado ?? 'SIN_ENVIAR';
+        return {
+          proyectoId: proyecto.id,
+          nombreProyecto: proyecto.nombreProyecto,
+          supervisorNombre: proyecto.supervisorNombre,
+          semestre: gestion,
+          estado: estadoActual,
+          informe:
+            esAdmin && estadoActual !== 'ENVIADO' ? null : evalRow,
+        };
+      });
   }
 
   private async proyectosDelSupervisor(

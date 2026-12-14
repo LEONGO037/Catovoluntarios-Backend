@@ -638,18 +638,23 @@ export class EntrevistasService {
         'Solo el entrevistador asignado o Administración Pastoral pueden llenar esta ficha',
       );
     }
-    let proyectoId: number | null = null;
-    if (dto.proyectoReceptorSugeridoId !== undefined) {
-      const proyecto = await this.lecturas.obtenerProyectoReceptor(
-        dto.proyectoReceptorSugeridoId,
-      );
+    const idsProyectosSolicitados =
+      dto.proyectosSugeridosIds && dto.proyectosSugeridosIds.length > 0
+        ? [...new Set(dto.proyectosSugeridosIds)]
+        : dto.proyectoReceptorSugeridoId !== undefined
+          ? [dto.proyectoReceptorSugeridoId]
+          : [];
+    const idsProyectosValidados: number[] = [];
+    for (const idProy of idsProyectosSolicitados) {
+      const proyecto = await this.lecturas.obtenerProyectoReceptor(idProy);
       if (!proyecto) {
         throw new BadRequestException(
-          'El Proyecto Receptor sugerido no existe o no está activo',
+          'Uno de los Proyectos Receptores sugeridos no existe o no está activo',
         );
       }
-      proyectoId = proyecto.id;
+      idsProyectosValidados.push(proyecto.id);
     }
+    const proyectoId: number | null = idsProyectosValidados[0] ?? null;
     const horarios = dto.horariosDisponibles ?? [];
     if (horarios.some((h) => h.horaFin <= h.horaInicio)) {
       throw new BadRequestException(
@@ -672,6 +677,9 @@ export class EntrevistasService {
     entrevista.observacionesRecomendaciones =
       dto.observacionesRecomendaciones ?? null;
     entrevista.proyectoReceptorSugeridoId = proyectoId;
+    entrevista.proyectosSugeridosIds = idsProyectosValidados;
+    entrevista.respuestasGuia = dto.respuestasGuia ?? null;
+    entrevista.religion = dto.religion?.trim() || null;
     entrevista.dictamen = dto.dictamen ?? null;
   }
 
@@ -950,9 +958,14 @@ export class EntrevistasService {
       ]),
       this.lecturas.obtenerNombresProyectos([
         ...new Set(
-          citas
-            .map((c) => c.proyectoReceptorSugeridoId)
-            .filter((v): v is number => v !== null),
+          citas.flatMap((c) => {
+            const lista = Array.isArray(c.proyectosSugeridosIds)
+              ? c.proyectosSugeridosIds
+              : [];
+            return c.proyectoReceptorSugeridoId !== null
+              ? [c.proyectoReceptorSugeridoId, ...lista]
+              : lista;
+          }),
         ),
       ]),
     ]);
@@ -960,6 +973,17 @@ export class EntrevistasService {
     return citas.flatMap((c) => {
       const postulante = postulantes.get(c.postulacionId);
       if (!postulante) return [];
+      const idsLista =
+        Array.isArray(c.proyectosSugeridosIds) &&
+        c.proyectosSugeridosIds.length > 0
+          ? c.proyectosSugeridosIds
+          : c.proyectoReceptorSugeridoId !== null
+            ? [c.proyectoReceptorSugeridoId]
+            : [];
+      const proyectosSugeridos = idsLista.flatMap((id) => {
+        const nombre = proyectos.get(id);
+        return nombre ? [{ id, nombre }] : [];
+      });
       return [
         {
           id: c.id,
@@ -981,6 +1005,7 @@ export class EntrevistasService {
             c.proyectoReceptorSugeridoId !== null
               ? (proyectos.get(c.proyectoReceptorSugeridoId) ?? null)
               : null,
+          proyectosSugeridos,
           puedeGestionar: this.puedeGestionar(usuario),
           puedeEntrevistar: this.puedeEntrevistar(usuario, c),
           puedeEditarFicha: this.puedeEditarFicha(usuario, c),
@@ -1020,6 +1045,10 @@ export class EntrevistasService {
         observacionesRecomendaciones: e.observacionesRecomendaciones,
         proyectoReceptorSugeridoId: e.proyectoReceptorSugeridoId,
         proyectoReceptorSugeridoNombre: cita.proyectoSugeridoNombre,
+        proyectosSugeridosIds: cita.proyectosSugeridos.map((p) => p.id),
+        proyectosSugeridos: cita.proyectosSugeridos,
+        respuestasGuia: e.respuestasGuia ?? {},
+        religion: e.religion ?? null,
         dictamen: e.dictamen,
         finalizadaEn: fichaFinalizada(e)
           ? (e.fichaFinalizadaEn as Date).toISOString()

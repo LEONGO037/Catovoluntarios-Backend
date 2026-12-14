@@ -1,14 +1,19 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsEnum,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
   Max,
+  MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { DiaSemana, DictamenEntrevista } from '../enums/entrevistas.enums';
@@ -64,6 +69,16 @@ class CamposFichaDto {
   @IsOptional()
   @IsString()
   observacionesRecomendaciones?: string;
+
+  // Respuestas estructuradas de la guía oficial y religión
+  @IsOptional()
+  @IsObject()
+  respuestasGuia?: Record<string, string>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  religion?: string;
 }
 
 /** P-08 "Guardar borrador": todo es opcional; la ficha sigue editable. */
@@ -80,19 +95,37 @@ export class RegistrarFichaEntrevistaDto extends CamposFichaDto {
   proyectoReceptorSugeridoId?: number;
 
   @IsOptional()
+  @IsArray()
+  @ArrayUnique({ message: 'No repitas proyectos sugeridos' })
+  @IsInt({ each: true, message: 'Cada proyecto sugerido debe ser un entero' })
+  proyectosSugeridosIds?: number[];
+
+  @IsOptional()
   @IsEnum(DictamenEntrevista, { message: MENSAJE_DICTAMEN })
   dictamen?: DictamenEntrevista;
 }
 
-/** P-08 "Finalizar Entrevista": exige apertura, proyecto sugerido y veredicto; luego la ficha se bloquea. */
+/** P-08 "Finalizar Entrevista": exige apertura, al menos un proyecto sugerido y veredicto; luego la ficha se bloquea. */
 export class FinalizarFichaEntrevistaDto extends CamposFichaDto {
   @IsInt({ message: 'aperturaReligiosaEscala es obligatoria' })
   @Min(1)
   @Max(10)
   aperturaReligiosaEscala: number;
 
+  @ValidateIf(
+    (o: FinalizarFichaEntrevistaDto) =>
+      !Array.isArray(o.proyectosSugeridosIds) ||
+      o.proyectosSugeridosIds.length === 0,
+  )
   @IsInt({ message: 'proyectoReceptorSugeridoId es obligatorio' })
-  proyectoReceptorSugeridoId: number;
+  proyectoReceptorSugeridoId?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Selecciona al menos un Proyecto Receptor sugerido' })
+  @ArrayUnique({ message: 'No repitas proyectos sugeridos' })
+  @IsInt({ each: true, message: 'Cada proyecto sugerido debe ser un entero' })
+  proyectosSugeridosIds?: number[];
 
   @IsEnum(DictamenEntrevista, { message: MENSAJE_DICTAMEN })
   dictamen: DictamenEntrevista;

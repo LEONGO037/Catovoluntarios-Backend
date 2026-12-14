@@ -306,6 +306,7 @@ export class NotificacionesService {
       proyectoNombre: string;
       supervisorNombre?: string;
       continuaConvenio?: boolean;
+      justificacionContinuidad?: string | null;
       semestre: string;
     },
     manager?: EntityManager,
@@ -320,11 +321,14 @@ export class NotificacionesService {
     const supervisorTxt = datos.supervisorNombre
       ? ` (${datos.supervisorNombre})`
       : '';
+    const motivoTxt = datos.justificacionContinuidad?.trim()
+      ? ` Motivo: "${datos.justificacionContinuidad.trim()}".`
+      : '';
     const continuidadTxt =
       datos.continuaConvenio === true
         ? ' Solicita continuar el próximo semestre.'
         : datos.continuaConvenio === false
-          ? ' Indicó no continuar el próximo semestre.'
+          ? ` Indicó no continuar el próximo semestre.${motivoTxt}`
           : '';
 
     await (

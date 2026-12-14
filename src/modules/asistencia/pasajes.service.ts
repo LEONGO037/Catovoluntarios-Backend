@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { Role } from '../../common/enums/role.enum';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
 import { AsignacionUbicacionEntity } from '../ubicacion/entities/asignacion-ubicacion.entity';
 import { UserEntity } from '../users/entities/user.entity';
@@ -225,13 +227,50 @@ export class PasajesService {
     anio: number,
     proyectoId?: number,
     semestre?: string,
+    solicitante?: { id: number; rol: Role },
   ) {
     const usuario = await this.usuarios.findOne({
       where: { id: voluntarioId },
     });
     if (!usuario) throw new NotFoundException('Voluntario no encontrado');
 
-    const asignaciones = await this.asignaciones.find({
+    let proyectosPermitidos: Set<number> | null = null;
+    if (solicitante && solicitante.rol !== Role.ADMIN_PASTORAL) {
+      const actor = await this.usuarios.findOne({
+        where: { id: solicitante.id },
+        select: { id: true, email: true, proyectoReceptorAsignadoId: true },
+      });
+      proyectosPermitidos = new Set<number>();
+      if (actor?.proyectoReceptorAsignadoId) {
+        proyectosPermitidos.add(actor.proyectoReceptorAsignadoId);
+      }
+      if (solicitante.rol === Role.CATOLIDER) {
+        const liderados = await this.proyectos.find({
+          where: [
+            { catolider_titular_id: solicitante.id },
+            { catolider_aprendiz_id: solicitante.id },
+          ],
+          select: { id: true },
+        });
+        liderados.forEach((p) => proyectosPermitidos!.add(p.id));
+      } else if (actor?.email) {
+        const supervisados = await this.proyectos
+          .createQueryBuilder('p')
+          .select('p.id', 'id')
+          .where('LOWER(TRIM(p.correo)) = LOWER(TRIM(:correo))', {
+            correo: actor.email,
+          })
+          .getRawMany<{ id: number }>();
+        supervisados.forEach((p) => proyectosPermitidos!.add(Number(p.id)));
+      }
+      if (proyectoId && !proyectosPermitidos.has(proyectoId)) {
+        throw new ForbiddenException(
+          'Solo puedes descargar planillas de voluntarios de tu proyecto.',
+        );
+      }
+    }
+
+    const todasAsignaciones = await this.asignaciones.find({
       where: {
         idUsuario: voluntarioId,
         ...(proyectoId ? { idProyecto: proyectoId } : {}),
@@ -240,7 +279,15 @@ export class PasajesService {
       relations: { proyecto: true },
       order: { createdAt: 'DESC' },
     });
+    const asignaciones = proyectosPermitidos
+      ? todasAsignaciones.filter((a) => proyectosPermitidos!.has(a.idProyecto))
+      : todasAsignaciones;
     if (asignaciones.length === 0) {
+      if (proyectosPermitidos) {
+        throw new ForbiddenException(
+          'Este voluntario no pertenece a tu proyecto receptor.',
+        );
+      }
       throw new NotFoundException(
         'El voluntario no tiene asignaciones a proyectos receptores',
       );

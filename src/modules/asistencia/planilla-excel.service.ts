@@ -77,7 +77,7 @@ export class PlanillaExcelService {
     const libro = this.nuevoLibro();
     if (hojas.length === 0) {
       const ws = libro.addWorksheet('Planilla');
-      this.encabezado(ws, 8, 'PLANILLA DE ASISTENCIA Y REPOSICIÓN DE PASAJES');
+      this.encabezado(ws, 6, 'PLANILLA DE ASISTENCIA Y REPOSICIÓN DE PASAJES');
       ws.getCell('A7').value =
         `${voluntario.nombre} no registra jornadas validadas en ${mesNombre} ${anio}.`;
     }
@@ -229,14 +229,12 @@ export class PlanillaExcelService {
     anio: number,
   ): void {
     ws.columns = [
-      { width: 5 },
-      { width: 13 },
-      { width: 10 },
-      { width: 10 },
-      { width: 22 },
-      { width: 10 },
-      { width: 22 },
-      { width: 13 },
+      { width: 6 },
+      { width: 15 },
+      { width: 14 },
+      { width: 14 },
+      { width: 15 },
+      { width: 25 },
     ];
     ws.pageSetup = {
       orientation: 'portrait',
@@ -245,25 +243,25 @@ export class PlanillaExcelService {
       fitToHeight: 0,
       horizontalCentered: true,
     };
-    this.encabezado(ws, 8, 'PLANILLA DE ASISTENCIA Y REPOSICIÓN DE PASAJES');
+    this.encabezado(ws, 6, 'PLANILLA DE ASISTENCIA Y REPOSICIÓN DE PASAJES');
 
-    this.dato(ws, 8, 'A8:B8', 'C8:E8', 'Nombre completo:', voluntario.nombre);
-    this.dato(ws, 8, 'F8:F8', 'G8:H8', 'CI:', voluntario.ci);
-    this.dato(ws, 9, 'A9:B9', 'C9:E9', 'Proyecto:', hoja.proyecto.nombre);
-    this.dato(ws, 9, 'F9:F9', 'G9:H9', 'Mes:', `${mesNombre} ${anio}`);
+    this.dato(ws, 8, 'A8:B8', 'C8:D8', 'Nombre completo:', voluntario.nombre);
+    this.dato(ws, 8, 'E8:E8', 'F8:F8', 'CI:', voluntario.ci);
+    this.dato(ws, 9, 'A9:B9', 'C9:D9', 'Proyecto:', hoja.proyecto.nombre);
+    this.dato(ws, 9, 'E9:E9', 'F9:F9', 'Mes:', `${mesNombre} ${anio}`);
     this.dato(
       ws,
       10,
       'A10:B10',
-      'C10:E10',
+      'C10:D10',
       'Catolíder:',
       hoja.proyecto.catolider ?? '—',
     );
     this.dato(
       ws,
       10,
+      'E10:E10',
       'F10:F10',
-      'G10:H10',
       'Supervisor:',
       hoja.proyecto.supervisor || '—',
     );
@@ -274,9 +272,7 @@ export class PlanillaExcelService {
       'Fecha',
       'Hora ingreso',
       'Hora salida',
-      'Firma voluntario',
       'Total horas',
-      'Firma supervisor proyecto',
       'Pasajes ida y vuelta (Bs)',
     ]);
 
@@ -288,23 +284,21 @@ export class PlanillaExcelService {
         this.fecha(j.fecha),
         j.horaIngreso,
         j.horaSalida,
-        '',
         j.horas,
-        '',
         j.pasaje,
       ];
-      row.height = 26;
+      row.height = 24;
       row.eachCell({ includeEmpty: true }, (c, col) => {
-        if (col > 8) return;
+        if (col > 6) return;
         c.border = BORDE_FINO;
         c.alignment = CENTRO;
       });
-      row.getCell(6).numFmt = '0.00';
-      row.getCell(8).numFmt = '#,##0.00';
+      row.getCell(5).numFmt = '0.00';
+      row.getCell(6).numFmt = '#,##0.00';
       fila++;
     });
     if (hoja.jornadas.length === 0) {
-      ws.mergeCells(`A${fila}:H${fila}`);
+      ws.mergeCells(`A${fila}:F${fila}`);
       const c = ws.getCell(`A${fila}`);
       c.value = 'Sin jornadas presenciales validadas en el mes.';
       c.alignment = CENTRO;
@@ -313,21 +307,21 @@ export class PlanillaExcelService {
     }
 
     // Totales
-    ws.mergeCells(`A${fila}:E${fila}`);
+    ws.mergeCells(`A${fila}:D${fila}`);
     const tot = ws.getCell(`A${fila}`);
     tot.value = `TOTAL DEL MES · ${hoja.dias} día(s) × Bs ${hoja.tarifa.toFixed(2)}`;
     tot.font = { bold: true, color: { argb: NAVY } };
     tot.alignment = { horizontal: 'right', vertical: 'middle' };
     const totRow = ws.getRow(fila);
-    totRow.getCell(6).value = hoja.totalHoras;
-    totRow.getCell(6).numFmt = '0.00';
-    totRow.getCell(8).value = hoja.monto;
-    totRow.getCell(8).numFmt = '#,##0.00';
-    for (let col = 1; col <= 8; col++) {
+    totRow.getCell(5).value = hoja.totalHoras;
+    totRow.getCell(5).numFmt = '0.00';
+    totRow.getCell(6).value = hoja.monto;
+    totRow.getCell(6).numFmt = '#,##0.00';
+    for (let col = 1; col <= 6; col++) {
       const c = totRow.getCell(col);
       c.border = BORDE_FINO;
       c.fill = RELLENO_GRIS;
-      if (col >= 6) {
+      if (col >= 5) {
         c.font = { bold: true, color: { argb: NAVY } };
         c.alignment = CENTRO;
       }
@@ -335,7 +329,7 @@ export class PlanillaExcelService {
     totRow.height = 22;
     fila += 1;
 
-    ws.mergeCells(`A${fila}:H${fila}`);
+    ws.mergeCells(`A${fila}:F${fila}`);
     const letras = ws.getCell(`A${fila}`);
     letras.value = `Son: ${hoja.montoEnLetras}`;
     letras.font = { italic: true };
@@ -343,7 +337,7 @@ export class PlanillaExcelService {
     fila += 1;
 
     if (hoja.horasNoPresenciales > 0) {
-      ws.mergeCells(`A${fila}:H${fila}`);
+      ws.mergeCells(`A${fila}:F${fila}`);
       const nota = ws.getCell(`A${fila}`);
       nota.value = `Nota: ${hoja.horasNoPresenciales.toFixed(2)} h no presenciales registradas en el mes suman al cómputo de horas pero no generan reposición de pasajes.`;
       nota.font = { size: 9, color: { argb: 'FF475569' } };
@@ -352,69 +346,56 @@ export class PlanillaExcelService {
       fila += 1;
     }
 
-    this.recuadrosFirma(ws, fila + 2, voluntario, hoja.estado);
+    this.recuadroFirmaIndividual(ws, fila + 2, hoja.proyecto.supervisor, hoja.estado);
   }
 
-  private recuadrosFirma(
+  private recuadroFirmaIndividual(
     ws: Worksheet,
     fila: number,
-    voluntario: DatosVoluntarioPlanilla | null,
+    supervisor: string,
     estado: string,
   ): void {
-    const bloques: [string, string, [string, string][]][] = [
-      [
-        'A',
-        'D',
-        voluntario
-          ? [
-              ['Nombre:', voluntario.nombre],
-              ['CI:', voluntario.ci],
-              ['Fecha:', ''],
-            ]
-          : [
-              ['Nombre:', ''],
-              ['CI:', ''],
-              ['Fecha:', ''],
-            ],
-      ],
-      [
-        'E',
-        'H',
-        [
-          ['Nombre:', ENTREGA_NOMBRE],
-          ['Cargo:', ENTREGA_CARGO],
-          ['Fecha:', ''],
-        ],
-      ],
-    ];
-    const titulos = ['RECIBÍ CONFORME', 'ENTREGUÉ CONFORME'];
-    bloques.forEach(([desde, hasta, lineas], i) => {
-      ws.mergeCells(`${desde}${fila}:${hasta}${fila}`);
-      const t = ws.getCell(`${desde}${fila}`);
-      t.value = titulos[i];
-      t.font = { bold: true, color: { argb: NAVY } };
-      t.alignment = CENTRO;
+    // Bloque único abajo a la derecha (columnas D..F): Firma, Aclaración de firma y Sello
+    ws.mergeCells(`D${fila}:F${fila}`);
+    const titulo = ws.getCell(`D${fila}`);
+    titulo.value = 'VALIDACIÓN DEL PROYECTO RECEPTOR';
+    titulo.font = { bold: true, color: { argb: NAVY } };
+    titulo.alignment = CENTRO;
 
-      // Espacio para la firma
-      ws.mergeCells(`${desde}${fila + 1}:${hasta}${fila + 3}`);
-      ws.mergeCells(`${desde}${fila + 4}:${hasta}${fila + 4}`);
-      const linea = ws.getCell(`${desde}${fila + 4}`);
-      linea.value = 'Firma';
-      linea.alignment = CENTRO;
-      linea.border = { top: { style: 'thin', color: { argb: 'FF0F172A' } } };
+    ws.mergeCells(`D${fila + 1}:F${fila + 3}`);
+    ws.mergeCells(`D${fila + 4}:F${fila + 4}`);
+    const linea = ws.getCell(`D${fila + 4}`);
+    linea.value = 'Firma del Supervisor del Proyecto';
+    linea.font = { bold: true, size: 10, color: { argb: NAVY } };
+    linea.alignment = CENTRO;
+    linea.border = { top: { style: 'thin', color: { argb: 'FF0F172A' } } };
 
-      lineas.forEach(([etiqueta, valor], k) => {
-        const f = fila + 5 + k;
-        ws.mergeCells(`${desde}${f}:${hasta}${f}`);
-        const c = ws.getCell(`${desde}${f}`);
-        c.value = `${etiqueta} ${valor}`;
-        c.font = { size: 10 };
-        c.border = { bottom: { style: 'dotted', color: { argb: 'FF94A3B8' } } };
-      });
-    });
+    ws.mergeCells(`D${fila + 5}:F${fila + 5}`);
+    const aclaracion = ws.getCell(`D${fila + 5}`);
+    aclaracion.value = `Aclaración de firma: ${supervisor || '____________________________'}`;
+    aclaracion.font = { size: 10 };
+    aclaracion.border = { bottom: { style: 'dotted', color: { argb: 'FF94A3B8' } } };
 
-    const pie = fila + 9;
-    ws.mergeCells(`A${pie}:H${pie}`);
+    ws.mergeCells(`D${fila + 6}:F${fila + 6}`);
+    const fecha = ws.getCell(`D${fila + 6}`);
+    fecha.value = 'Fecha: ______ / ______ / 20____';
+    fecha.font = { size: 10 };
+    fecha.border = { bottom: { style: 'dotted', color: { argb: 'FF94A3B8' } } };
+
+    // Recuadro para sello de la institución / proyecto
+    ws.mergeCells(`D${fila + 8}:F${fila + 11}`);
+    const sello = ws.getCell(`D${fila + 8}`);
+    sello.value = 'Sello de la Institución / Proyecto';
+    sello.font = { italic: true, size: 9, color: { argb: 'FF64748B' } };
+    sello.alignment = { horizontal: 'center', vertical: 'bottom' };
+    for (let r = fila + 8; r <= fila + 11; r++) {
+      for (let col = 4; col <= 6; col++) {
+        ws.getRow(r).getCell(col).border = BORDE_FINO;
+      }
+    }
+
+    const pie = fila + 13;
+    ws.mergeCells(`A${pie}:F${pie}`);
     const p = ws.getCell(`A${pie}`);
     const fechaGen = new Date().toLocaleString('es-BO', {
       timeZone: 'America/La_Paz',
