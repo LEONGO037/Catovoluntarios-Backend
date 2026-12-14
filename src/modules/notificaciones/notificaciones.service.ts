@@ -1,4 +1,9 @@
-import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { Role } from '../../common/enums/role.enum';
@@ -16,7 +21,8 @@ import {
 import { NotificacionEntity } from './notificacion.entity';
 
 const tipoDocumento = {
-  [TipoDocumento.POLIZA_ACCIDENTES_APC7083]: 'Póliza de Seguro contra Accidentes',
+  [TipoDocumento.POLIZA_ACCIDENTES_APC7083]:
+    'Póliza de Seguro contra Accidentes',
   [TipoDocumento.COMPROMISO_VOLUNTARIADO]: 'Carta de compromiso',
   [TipoDocumento.CI_ANVERSO_REVERSO]: 'Fotocopia de CI',
   [TipoDocumento.CARTA_AUTORIZACION_PADRES_MENOR]: 'Autorización para menor',
@@ -44,19 +50,31 @@ export class NotificacionesService {
   ) {
     if (!documentos.length) return;
 
-    const voluntario = await manager.findOneByOrFail(UserEntity, { id: userId });
+    const voluntario = await manager.findOneByOrFail(UserEntity, {
+      id: userId,
+    });
     const asignaciones = await manager.find(AsignacionUbicacionEntity, {
-      where: { idUsuario: userId, semestre, activo: true, estado: EstadoAsignacion.ACTIVO },
+      where: {
+        idUsuario: userId,
+        semestre,
+        activo: true,
+        estado: EstadoAsignacion.ACTIVO,
+      },
       relations: { proyecto: true },
     });
     const idsLideres = [
       ...new Set(
         asignaciones
-          .flatMap(({ proyecto }) => [proyecto.catolider_titular_id, proyecto.catolider_aprendiz_id])
+          .flatMap(({ proyecto }) => [
+            proyecto.catolider_titular_id,
+            proyecto.catolider_aprendiz_id,
+          ])
           .filter((id): id is number => typeof id === 'number'),
       ),
     ];
-    const idsProyectos = [...new Set(asignaciones.map(({ idProyecto }) => idProyecto))];
+    const idsProyectos = [
+      ...new Set(asignaciones.map(({ idProyecto }) => idProyecto)),
+    ];
     const destinatarios = await manager.find(UserEntity, {
       select: { id: true, rol: true },
       where: [
@@ -73,10 +91,16 @@ export class NotificacionesService {
     });
     if (!destinatarios.length) return;
 
-    const nombre = [voluntario.nombres, voluntario.primerApellido, voluntario.segundoApellido]
+    const nombre = [
+      voluntario.nombres,
+      voluntario.primerApellido,
+      voluntario.segundoApellido,
+    ]
       .filter(Boolean)
       .join(' ');
-    const nombresDocumentos = documentos.map(this.nombreDocumento).join(', ');
+    const nombresDocumentos = documentos
+      .map((d) => this.nombreDocumento(d))
+      .join(', ');
     await manager.insert(
       NotificacionEntity,
       destinatarios.map(({ id, rol }) => ({
@@ -93,7 +117,10 @@ export class NotificacionesService {
     );
   }
 
-  async documentoValidado(manager: EntityManager, documento: DocumentoVoluntarioEntity) {
+  async documentoValidado(
+    manager: EntityManager,
+    documento: DocumentoVoluntarioEntity,
+  ) {
     const destinatario = await manager.findOne(UserEntity, {
       select: { id: true, rol: true },
       where: { id: documento.userId },
@@ -108,30 +135,41 @@ export class NotificacionesService {
       semestre: documento.semestre,
       titulo: `Resultado de revisión: ${estado}`,
       mensaje: `Tu archivo ${this.nombreDocumento(documento)} recibió el estado ${estado}.${
-        detalle && documento.estado !== EstadoDocumento.APROBADO ? ` Motivo: ${detalle}` : ''
+        detalle && documento.estado !== EstadoDocumento.APROBADO
+          ? ` Motivo: ${detalle}`
+          : ''
       }`,
       tipo: `DOCUMENTO_${documento.estado}`,
       enlaceDestino: '/documentos',
     });
   }
 
-  async alertaSemaforoRojo(datos: {
-    voluntarioNombre: string;
-    proyectoNombre: string;
-    mes: string;
-    anio: number;
-    observaciones?: string;
-    semestre?: string;
-  }, manager?: EntityManager) {
-    const admins = await (manager?.getRepository(UserEntity) ?? this.users).find({
+  async alertaSemaforoRojo(
+    datos: {
+      voluntarioNombre: string;
+      proyectoNombre: string;
+      mes: string;
+      anio: number;
+      observaciones?: string;
+      semestre?: string;
+    },
+    manager?: EntityManager,
+  ) {
+    const admins = await (
+      manager?.getRepository(UserEntity) ?? this.users
+    ).find({
       where: { rol: Role.ADMIN_PASTORAL, activo: true },
     });
     if (!admins.length) return;
 
-    const detalle = datos.observaciones ? ` Motivo: "${datos.observaciones}".` : '';
+    const detalle = datos.observaciones
+      ? ` Motivo: "${datos.observaciones}".`
+      : '';
     const sem = datos.semestre || '2/2026';
 
-    await (manager?.getRepository(NotificacionEntity) ?? this.notificaciones).insert(
+    await (
+      manager?.getRepository(NotificacionEntity) ?? this.notificaciones
+    ).insert(
       admins.map((admin) => ({
         userId: admin.id,
         semestre: sem,
@@ -165,6 +203,28 @@ export class NotificacionesService {
     );
   }
 
+  /**
+   * Aviso genérico para cualquier módulo: escribe una fila en `notificaciones_sistema`.
+   * El tipo es libre (varchar 50) y el enlace es la ruta del frontend a la que lleva el aviso.
+   */
+  async crear(datos: {
+    userId: number;
+    titulo: string;
+    mensaje: string;
+    tipo: string;
+    enlaceDestino?: string | null;
+    semestre?: string | null;
+  }): Promise<void> {
+    await this.notificaciones.insert({
+      userId: datos.userId,
+      titulo: datos.titulo.slice(0, 150),
+      mensaje: datos.mensaje,
+      tipo: datos.tipo.slice(0, 50),
+      enlaceDestino: datos.enlaceDestino ?? null,
+      semestre: datos.semestre ?? null,
+    });
+  }
+
   async premioOtorgado(datos: {
     voluntarioId: number;
     nombrePremio: string;
@@ -182,21 +242,31 @@ export class NotificacionesService {
     });
   }
 
-  async solicitudCertificadoCreada(datos: {
-    voluntarioNombre: string;
-    rolSolicitante?: string;
-    proyectoNombre?: string;
-    semestre: string;
-  }, manager?: EntityManager) {
-    const admins = await (manager?.getRepository(UserEntity) ?? this.users).find({
+  async solicitudCertificadoCreada(
+    datos: {
+      voluntarioNombre: string;
+      rolSolicitante?: string;
+      proyectoNombre?: string;
+      semestre: string;
+    },
+    manager?: EntityManager,
+  ) {
+    const admins = await (
+      manager?.getRepository(UserEntity) ?? this.users
+    ).find({
       where: { rol: Role.ADMIN_PASTORAL, activo: true },
     });
     if (!admins.length) return;
 
-    const proyectoTxt = datos.proyectoNombre ? ` del proyecto "${datos.proyectoNombre}"` : '';
-    const rolTxt = datos.rolSolicitante === Role.CATOLIDER ? 'Catolíder' : 'Catovoluntario';
+    const proyectoTxt = datos.proyectoNombre
+      ? ` del proyecto "${datos.proyectoNombre}"`
+      : '';
+    const rolTxt =
+      datos.rolSolicitante === Role.CATOLIDER ? 'Catolíder' : 'Catovoluntario';
 
-    await (manager?.getRepository(NotificacionEntity) ?? this.notificaciones).insert(
+    await (
+      manager?.getRepository(NotificacionEntity) ?? this.notificaciones
+    ).insert(
       admins.map((admin) => ({
         userId: admin.id,
         semestre: datos.semestre,
@@ -208,18 +278,25 @@ export class NotificacionesService {
     );
   }
 
-  async informeProyectoEnviado(datos: {
-    proyectoNombre: string;
-    supervisorNombre?: string;
-    continuaConvenio?: boolean;
-    semestre: string;
-  }, manager?: EntityManager) {
-    const admins = await (manager?.getRepository(UserEntity) ?? this.users).find({
+  async informeProyectoEnviado(
+    datos: {
+      proyectoNombre: string;
+      supervisorNombre?: string;
+      continuaConvenio?: boolean;
+      semestre: string;
+    },
+    manager?: EntityManager,
+  ) {
+    const admins = await (
+      manager?.getRepository(UserEntity) ?? this.users
+    ).find({
       where: { rol: Role.ADMIN_PASTORAL, activo: true },
     });
     if (!admins.length) return;
 
-    const supervisorTxt = datos.supervisorNombre ? ` (${datos.supervisorNombre})` : '';
+    const supervisorTxt = datos.supervisorNombre
+      ? ` (${datos.supervisorNombre})`
+      : '';
     const continuidadTxt =
       datos.continuaConvenio === true
         ? ' Solicita continuar el próximo semestre.'
@@ -227,7 +304,9 @@ export class NotificacionesService {
           ? ' Indicó no continuar el próximo semestre.'
           : '';
 
-    await (manager?.getRepository(NotificacionEntity) ?? this.notificaciones).insert(
+    await (
+      manager?.getRepository(NotificacionEntity) ?? this.notificaciones
+    ).insert(
       admins.map((admin) => ({
         userId: admin.id,
         semestre: datos.semestre,
@@ -246,7 +325,11 @@ export class NotificacionesService {
     semestre: string;
     passwordTemporal: string;
     observado?: boolean;
-  }): Promise<{ notificado: boolean; correoEnviado: boolean; yaEnviadas?: boolean }> {
+  }): Promise<{
+    notificado: boolean;
+    correoEnviado: boolean;
+    yaEnviadas?: boolean;
+  }> {
     const usuarioExistente = this.users.findOne
       ? await this.users.findOne({
           where: { id: datos.userId },
@@ -290,7 +373,10 @@ export class NotificacionesService {
   listar(userId: number, semestre?: string) {
     return this.notificaciones.find({
       where: semestre
-        ? [{ userId, semestre }, { userId, semestre: IsNull() }]
+        ? [
+            { userId, semestre },
+            { userId, semestre: IsNull() },
+          ]
         : { userId },
       order: { leida: 'ASC', id: 'DESC' },
       take: 100,
@@ -298,13 +384,20 @@ export class NotificacionesService {
   }
 
   async marcarLeida(userId: number, id: number) {
-    const resultado = await this.notificaciones.update({ id, userId }, { leida: true });
-    if (!resultado.affected) throw new NotFoundException('Notificación no encontrada');
+    const resultado = await this.notificaciones.update(
+      { id, userId },
+      { leida: true },
+    );
+    if (!resultado.affected)
+      throw new NotFoundException('Notificación no encontrada');
     return { id, leida: true };
   }
 
   private nombreDocumento(documento: DocumentoVoluntarioEntity) {
-    const tipo = tipoDocumento[documento.tipoDocumento] ?? documento.tipoDocumento;
-    return documento.nombreArchivoOriginal ? `${tipo} (${documento.nombreArchivoOriginal})` : tipo;
+    const tipo =
+      tipoDocumento[documento.tipoDocumento] ?? documento.tipoDocumento;
+    return documento.nombreArchivoOriginal
+      ? `${tipo} (${documento.nombreArchivoOriginal})`
+      : tipo;
   }
 }

@@ -47,8 +47,8 @@ export interface DatosVoluntarioPlanilla {
 export interface DatosMacroPlanilla {
   proyecto: {
     nombre: string;
-    zona: string;
-    supervisor: string;
+    zona: string | null;
+    supervisor: string | null;
     catolider: string | null;
     tarifaPasaje: number;
   };

@@ -11,7 +11,7 @@ export class EvaluacionProyectoEntity extends BaseEntity {
   @JoinColumn({ name: 'proyecto_id' })
   proyecto: ProyectoReceptorEntity;
 
-  @Column({ type: 'varchar', length: 20, default: '2/2026' })
+  @Column({ type: 'varchar', length: 20 })
   semestre: string;
 
   @Column({ type: 'int', name: 'voluntarios_recibidos', default: 0 })
@@ -26,10 +26,18 @@ export class EvaluacionProyectoEntity extends BaseEntity {
   @Column({ type: 'int', name: 'calificacion_catolider', nullable: true })
   calificacionCatolider: number | null; // 1 a 5
 
-  @Column({ type: 'boolean', name: 'solicita_continuidad_convenio', default: true })
+  @Column({
+    type: 'boolean',
+    name: 'solicita_continuidad_convenio',
+    default: true,
+  })
   solicitaContinuidadConvenio: boolean;
 
-  @Column({ type: 'int', name: 'cupos_solicitados_proximo_semestre', default: 20 })
+  @Column({
+    type: 'int',
+    name: 'cupos_solicitados_proximo_semestre',
+    default: 20,
+  })
   cuposSolicitadosProximoSemestre: number;
 
   @Column({ type: 'text', name: 'bloque4_observaciones_sugerencias_libres' })
@@ -38,12 +46,26 @@ export class EvaluacionProyectoEntity extends BaseEntity {
   @Column({ type: 'varchar', length: 150, name: 'nombre_responsable_llenado' })
   nombreResponsableLlenado: string;
 
-  @Column({ type: 'varchar', length: 100, name: 'cargo_responsable', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 100,
+    name: 'cargo_responsable',
+    nullable: true,
+  })
   cargoResponsable: string | null;
 
-  @Column({ type: 'varchar', length: 1000, name: 'documento_respaldo_url', nullable: true })
+  @Column({
+    type: 'varchar',
+    length: 1000,
+    name: 'documento_respaldo_url',
+    nullable: true,
+  })
   documentoRespaldoUrl: string | null;
 
-  @Column({ type: 'date', name: 'fecha_evaluacion', default: () => 'CURRENT_DATE' })
+  @Column({
+    type: 'date',
+    name: 'fecha_evaluacion',
+    default: () => 'CURRENT_DATE',
+  })
   fechaEvaluacion: Date;
 }

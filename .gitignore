@@ -31,3 +31,6 @@ Thumbs.db
 # Archivos subidos en desarrollo / local storage uploads
 uploads/
 uploads-private/
+
+# Datos demo y credenciales locales (solo en esta máquina)
+local-seed/

@@ -37,7 +37,7 @@ export class NotificacionMovimientoEntity {
   @Column({ type: 'int', nullable: true })
   id_proyecto: number | null;
 
-  @Column({ type: 'varchar', length: 20, name: 'semestre', default: '2/2026' })
+  @Column({ type: 'varchar', length: 20, name: 'semestre' })
   semestre: string;
 
   @Column({

@@ -20,6 +20,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Role } from '../../common/enums/role.enum';
+import { Public } from '../../common/decorators/public.decorator';
 
 @Controller('proyectos')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -36,6 +37,13 @@ export class ProyectosController {
   @Roles(Role.ADMIN_PASTORAL, Role.CATOLIDER, Role.ENCARGADO_RECEPTOR)
   findAll(@Query() filter: FilterProyectoDto) {
     return this.proyectosService.findAll(filter);
+  }
+
+  /** Portal público: tarjetas de proyectos de la gestión activa, sin datos de contacto. */
+  @Public()
+  @Get('publicos')
+  listarPublicos() {
+    return this.proyectosService.listarPublicos();
   }
 
   @Get('reutilizables')

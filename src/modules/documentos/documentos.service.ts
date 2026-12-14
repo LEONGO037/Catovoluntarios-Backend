@@ -6,22 +6,40 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, IsNull, Not, Repository } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  In,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { Role } from '../../common/enums/role.enum';
 import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { PostulacionEntity } from '../postulaciones/entities/postulacion.entity';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
 import { StorageService } from '../storage/storage.service';
-import { AsignacionUbicacionEntity, EstadoAsignacion } from '../ubicacion/entities/asignacion-ubicacion.entity';
+import {
+  AsignacionUbicacionEntity,
+  EstadoAsignacion,
+} from '../ubicacion/entities/asignacion-ubicacion.entity';
 import { UserEntity } from '../users/entities/user.entity';
 import { CreateSesionInduccionDto } from './dtos/create-sesion-induccion.dto';
 import { RegistrarAsistenciaInduccionDto } from './dtos/registrar-asistencia.dto';
 import { UpdateSesionInduccionDto } from './dtos/update-sesion-induccion.dto';
 import { UploadDocumentoDto } from './dtos/upload-documento.dto';
 import { ValidarDocumentoDto } from './dtos/validar-documento.dto';
-import { AsistenciaInduccionEntity, EstadoInduccion } from './entities/asistencia-induccion.entity';
-import { DocumentoVoluntarioEntity, EstadoDocumento, TipoDocumento } from './entities/documento-voluntario.entity';
+import {
+  AsistenciaInduccionEntity,
+  EstadoInduccion,
+} from './entities/asistencia-induccion.entity';
+import {
+  DocumentoVoluntarioEntity,
+  EstadoDocumento,
+  TipoDocumento,
+} from './entities/documento-voluntario.entity';
 import { SesionInduccionEntity } from './entities/sesion-induccion.entity';
+import { induccionCompleta } from './habilitacion-campo.util';
 
 export interface UsuarioDocumentos {
   id: number;
@@ -49,15 +67,22 @@ export class DocumentosService {
   ) {}
 
   async obtenerGestiones() {
-    const registros: { nombre: string; activo: boolean }[] = await this.dataSource.query(
-      'SELECT nombre, activo FROM semestres ORDER BY activo DESC, fecha_inicio DESC, id DESC',
-    );
-    const opciones = [...new Set(registros.flatMap(({ nombre }) => {
-      const semestre = nombre.match(/\b[12]\/\d{4}\b/)?.[0];
-      return semestre ? [semestre] : [];
-    }))];
+    const registros: { nombre: string; activo: boolean }[] =
+      await this.dataSource.query(
+        'SELECT nombre, activo FROM semestres ORDER BY activo DESC, fecha_inicio DESC, id DESC',
+      );
+    const opciones = [
+      ...new Set(
+        registros.flatMap(({ nombre }) => {
+          const semestre = nombre.match(/\b[12]\/\d{4}\b/)?.[0];
+          return semestre ? [semestre] : [];
+        }),
+      ),
+    ];
     const hoy = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/La_Paz', month: 'numeric', year: 'numeric',
+      timeZone: 'America/La_Paz',
+      month: 'numeric',
+      year: 'numeric',
     }).formatToParts();
     const mes = Number(hoy.find(({ type }) => type === 'month')?.value);
     const anio = hoy.find(({ type }) => type === 'year')?.value;
@@ -69,12 +94,18 @@ export class DocumentosService {
   private async gestion(semestre?: string) {
     if (semestre === undefined) return (await this.obtenerGestiones()).activa;
     if (typeof semestre !== 'string' || !/^[12]\/\d{4}$/.test(semestre)) {
-      throw new BadRequestException('La gestión debe tener el formato 1/2027 o 2/2027.');
+      throw new BadRequestException(
+        'La gestión debe tener el formato 1/2027 o 2/2027.',
+      );
     }
     return semestre;
   }
 
-  private async bloquearExpediente(manager: EntityManager, userId: number, semestre: string) {
+  private async bloquearExpediente(
+    manager: EntityManager,
+    userId: number,
+    semestre: string,
+  ) {
     await manager.query(
       "SELECT pg_advisory_xact_lock($1::integer, hashtext('documentos:' || $2))",
       [userId, semestre],
@@ -97,12 +128,18 @@ export class DocumentosService {
 
   private async edadesPorUsuario(semestre: string, userIds: number[]) {
     if (!userIds.length) return new Map<number, number>();
-    const postulaciones = await this.dataSource.getRepository(PostulacionEntity).find({
-      select: { id: true, userId: true, edadCalculada: true },
-      where: { semestre, userId: In(userIds) },
-      order: { id: 'ASC' },
-    });
-    return new Map(postulaciones.flatMap((p) => p.userId === undefined ? [] : [[p.userId, p.edadCalculada]]));
+    const postulaciones = await this.dataSource
+      .getRepository(PostulacionEntity)
+      .find({
+        select: { id: true, userId: true, edadCalculada: true },
+        where: { semestre, userId: In(userIds) },
+        order: { id: 'ASC' },
+      });
+    return new Map(
+      postulaciones.flatMap((p) =>
+        p.userId === undefined ? [] : [[p.userId, p.edadCalculada]],
+      ),
+    );
   }
 
   private documentoParaVista(doc: DocumentoVoluntarioEntity) {
@@ -127,9 +164,15 @@ export class DocumentosService {
     asignacion?: AsignacionUbicacionEntity,
     edad?: number,
   ) {
-    const observados = docs.some((doc) => doc.estado === EstadoDocumento.OBSERVADO);
-    const rechazados = docs.some((doc) => doc.estado === EstadoDocumento.RECHAZADO);
-    const aprobados = docs.length > 0 && docs.every((doc) => doc.estado === EstadoDocumento.APROBADO);
+    const observados = docs.some(
+      (doc) => doc.estado === EstadoDocumento.OBSERVADO,
+    );
+    const rechazados = docs.some(
+      (doc) => doc.estado === EstadoDocumento.RECHAZADO,
+    );
+    const aprobados =
+      docs.length > 0 &&
+      docs.every((doc) => doc.estado === EstadoDocumento.APROBADO);
     return {
       id: usuario.id,
       userId: usuario.id,
@@ -142,14 +185,20 @@ export class DocumentosService {
       edad: edad ?? null,
       esMenor: edad !== undefined && edad < 18,
       rol: usuario.rol,
-      nombreCompleto: `${usuario.nombres} ${usuario.primerApellido} ${usuario.segundoApellido ?? ''}`.trim(),
+      nombreCompleto:
+        `${usuario.nombres} ${usuario.primerApellido} ${usuario.segundoApellido ?? ''}`.trim(),
       carrera: usuario.carrera,
       proyectoAsignado: asignacion?.proyecto?.nombreProyecto ?? 'Sin asignar',
       polizaValidada: asignacion?.polizaValidada ?? false,
       induccionCompletada: asignacion?.induccionCompletada ?? false,
       habilitadoCampo: asignacion?.habilitadoCampo ?? false,
-      estadoGeneral: rechazados ? EstadoDocumento.RECHAZADO : observados ? EstadoDocumento.OBSERVADO
-        : aprobados ? EstadoDocumento.APROBADO : EstadoDocumento.PENDIENTE,
+      estadoGeneral: rechazados
+        ? EstadoDocumento.RECHAZADO
+        : observados
+          ? EstadoDocumento.OBSERVADO
+          : aprobados
+            ? EstadoDocumento.APROBADO
+            : EstadoDocumento.PENDIENTE,
       documentos: docs.map((doc) => this.documentoParaVista(doc)),
     };
   }
@@ -163,13 +212,30 @@ export class DocumentosService {
       this.edadesPorUsuario(semestre, [userId]),
     ]);
     if (!usuario) throw new NotFoundException('Usuario no encontrado.');
-    return this.expediente(usuario, documentos, asignaciones[0], edades.get(userId));
+    return this.expediente(
+      usuario,
+      documentos,
+      asignaciones[0],
+      edades.get(userId),
+    );
   }
 
-  async subirDocumento(userId: number, dto: UploadDocumentoDto, file: Express.Multer.File, seleccion?: string) {
+  async subirDocumento(
+    userId: number,
+    dto: UploadDocumentoDto,
+    file: Express.Multer.File,
+    seleccion?: string,
+  ) {
     const semestre = await this.gestion(seleccion);
-    if (!file?.size) throw new BadRequestException('Adjunta un archivo para cargar el documento.');
-    const carga = await this.storageService.uploadFile(file, `documentos/usuario_${userId}`, true);
+    if (!file?.size)
+      throw new BadRequestException(
+        'Adjunta un archivo para cargar el documento.',
+      );
+    const carga = await this.storageService.uploadFile(
+      file,
+      `documentos/usuario_${userId}`,
+      true,
+    );
     let anterior: string | undefined;
     let documento: DocumentoVoluntarioEntity;
 
@@ -182,9 +248,13 @@ export class DocumentosService {
           order: { id: 'DESC' },
         });
         anterior = existente?.archivoUrl;
-        const doc = existente ?? repo.create({ userId, semestre, tipoDocumento: dto.tipoDocumento });
+        const doc =
+          existente ??
+          repo.create({ userId, semestre, tipoDocumento: dto.tipoDocumento });
         doc.archivoUrl = carga.url;
-        doc.nombreArchivoOriginal = dto.nombreArchivoOriginal?.trim() || carga.nombreArchivo.slice(0, 255);
+        doc.nombreArchivoOriginal =
+          dto.nombreArchivoOriginal?.trim() ||
+          carga.nombreArchivo.slice(0, 255);
         doc.numeroPoliza = dto.numeroPoliza ?? null;
         doc.idPoliza = dto.idPoliza ?? null;
         doc.numeroCertificado = dto.numeroCertificado ?? null;
@@ -197,8 +267,17 @@ export class DocumentosService {
         doc.validadoPor = null;
         doc.enviadoRevisionEn = null;
         const guardado = await repo.save(doc);
-        if (existente && doc.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083) {
-          await this.actualizarHabilitacion(manager, userId, semestre, 'polizaValidada', false);
+        if (
+          existente &&
+          doc.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083
+        ) {
+          await this.actualizarHabilitacion(
+            manager,
+            userId,
+            semestre,
+            'polizaValidada',
+            false,
+          );
         }
         return guardado;
       });
@@ -211,27 +290,53 @@ export class DocumentosService {
     return this.documentoParaVista(documento);
   }
 
-  async enviarRevision(userId: number, documentoIds: number[], seleccion?: string) {
+  async enviarRevision(
+    userId: number,
+    documentoIds: number[],
+    seleccion?: string,
+  ) {
     const semestre = await this.gestion(seleccion);
     return this.dataSource.transaction(async (manager) => {
       await this.bloquearExpediente(manager, userId, semestre);
       const repo = manager.getRepository(DocumentoVoluntarioEntity);
-      const documentos = await repo.findBy({ id: In(documentoIds), userId, semestre });
+      const documentos = await repo.findBy({
+        id: In(documentoIds),
+        userId,
+        semestre,
+      });
       if (documentos.length !== documentoIds.length) {
-        throw new NotFoundException('Uno o más documentos ya no pertenecen a este expediente.');
+        throw new NotFoundException(
+          'Uno o más documentos ya no pertenecen a este expediente.',
+        );
       }
-      const nuevos = documentos.filter((doc) => !doc.enviadoRevisionEn && doc.estado === EstadoDocumento.PENDIENTE);
+      const nuevos = documentos.filter(
+        (doc) =>
+          !doc.enviadoRevisionEn && doc.estado === EstadoDocumento.PENDIENTE,
+      );
       if (nuevos.length) {
         const enviadoRevisionEn = new Date();
-        nuevos.forEach((doc) => { doc.enviadoRevisionEn = enviadoRevisionEn; });
+        nuevos.forEach((doc) => {
+          doc.enviadoRevisionEn = enviadoRevisionEn;
+        });
         await repo.save(nuevos);
-        await this.notificaciones.documentosEnviados(manager, userId, semestre, nuevos);
+        await this.notificaciones.documentosEnviados(
+          manager,
+          userId,
+          semestre,
+          nuevos,
+        );
       }
-      return { documentos: documentos.map((doc) => this.documentoParaVista(doc)) };
+      return {
+        documentos: documentos.map((doc) => this.documentoParaVista(doc)),
+      };
     });
   }
 
-  private async comprobarAccesoLectura(doc: DocumentoVoluntarioEntity, user: UsuarioDocumentos, semestre: string) {
+  private async comprobarAccesoLectura(
+    doc: DocumentoVoluntarioEntity,
+    user: UsuarioDocumentos,
+    semestre: string,
+  ) {
     if (doc.userId === user.id || user.rol === Role.ADMIN_PASTORAL) return;
     if (user.rol === Role.CATOLIDER) {
       const visibles = await this.asignacionesVisibles(user, semestre);
@@ -240,41 +345,74 @@ export class DocumentosService {
     throw new ForbiddenException('No tienes acceso a este documento.');
   }
 
-  private comprobarAccesoPropietarioOAdmin(doc: DocumentoVoluntarioEntity, user: UsuarioDocumentos) {
+  private comprobarAccesoPropietarioOAdmin(
+    doc: DocumentoVoluntarioEntity,
+    user: UsuarioDocumentos,
+  ) {
     if (doc.userId !== user.id && user.rol !== Role.ADMIN_PASTORAL) {
       throw new ForbiddenException('No tienes acceso a este documento.');
     }
   }
 
-  async obtenerArchivo(id: number, user: UsuarioDocumentos, seleccion?: string) {
+  async obtenerArchivo(
+    id: number,
+    user: UsuarioDocumentos,
+    seleccion?: string,
+  ) {
     const semestre = await this.gestion(seleccion);
     const doc = await this.docRepo.findOneBy({ id, semestre });
-    if (!doc) throw new NotFoundException('Documento no encontrado en esta gestión.');
+    if (!doc)
+      throw new NotFoundException('Documento no encontrado en esta gestión.');
     await this.comprobarAccesoLectura(doc, user, semestre);
-    const contenido = await this.storageService.leerDocumento(doc.archivoUrl, doc.userId);
+    const contenido = await this.storageService.leerDocumento(
+      doc.archivoUrl,
+      doc.userId,
+    );
     const firma = contenido.subarray(0, 12);
-    const mimeType = firma.subarray(0, 5).toString() === '%PDF-' ? 'application/pdf'
-      : firma.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'image/jpeg'
-      : firma.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'image/png'
-      : firma.subarray(0, 4).toString() === 'RIFF' && firma.subarray(8, 12).toString() === 'WEBP' ? 'image/webp'
-      : 'application/octet-stream';
+    const mimeType =
+      firma.subarray(0, 5).toString() === '%PDF-'
+        ? 'application/pdf'
+        : firma.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+          ? 'image/jpeg'
+          : firma
+                .subarray(0, 8)
+                .equals(
+                  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+                )
+            ? 'image/png'
+            : firma.subarray(0, 4).toString() === 'RIFF' &&
+                firma.subarray(8, 12).toString() === 'WEBP'
+              ? 'image/webp'
+              : 'application/octet-stream';
     return { contenido, mimeType };
   }
 
-  async eliminarDocumento(id: number, user: UsuarioDocumentos, seleccion?: string) {
+  async eliminarDocumento(
+    id: number,
+    user: UsuarioDocumentos,
+    seleccion?: string,
+  ) {
     const semestre = await this.gestion(seleccion);
     const encontrado = await this.docRepo.findOneBy({ id, semestre });
-    if (!encontrado) throw new NotFoundException('Documento no encontrado en esta gestión.');
+    if (!encontrado)
+      throw new NotFoundException('Documento no encontrado en esta gestión.');
     this.comprobarAccesoPropietarioOAdmin(encontrado, user);
 
     const doc = await this.dataSource.transaction(async (manager) => {
       await this.bloquearExpediente(manager, encontrado.userId, semestre);
       const repo = manager.getRepository(DocumentoVoluntarioEntity);
       const vigente = await repo.findOneBy({ id, semestre });
-      if (!vigente) throw new NotFoundException('Documento no encontrado en esta gestión.');
+      if (!vigente)
+        throw new NotFoundException('Documento no encontrado en esta gestión.');
       await repo.delete(id);
       if (vigente.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083) {
-        await this.actualizarHabilitacion(manager, vigente.userId, semestre, 'polizaValidada', false);
+        await this.actualizarHabilitacion(
+          manager,
+          vigente.userId,
+          semestre,
+          'polizaValidada',
+          false,
+        );
       }
       return vigente;
     });
@@ -294,7 +432,10 @@ export class DocumentosService {
         ? this.asignacionesVisibles(user, semestre)
         : this.buscarAsignaciones(semestre),
     ]);
-    const visiblesIds = user?.rol === Role.CATOLIDER ? new Set(asignaciones.map((a) => a.idUsuario)) : null;
+    const visiblesIds =
+      user?.rol === Role.CATOLIDER
+        ? new Set(asignaciones.map((a) => a.idUsuario))
+        : null;
     const agrupados = new Map<number, DocumentoVoluntarioEntity[]>();
     for (const doc of docs) {
       if (visiblesIds && !visiblesIds.has(doc.userId)) continue;
@@ -304,25 +445,52 @@ export class DocumentosService {
     }
     const userIds = [...agrupados.keys()];
     const [usuarios, edades] = await Promise.all([
-      userIds.length ? this.userRepo.findBy({ id: In(userIds) }) : Promise.resolve([] as UserEntity[]),
+      userIds.length
+        ? this.userRepo.findBy({ id: In(userIds) })
+        : Promise.resolve([] as UserEntity[]),
       this.edadesPorUsuario(semestre, userIds),
     ]);
-    const asignacionPorUsuario = new Map(asignaciones.slice().reverse().map((a) => [a.idUsuario, a]));
-    const voluntarios = usuarios.map((u) => this.expediente(
-      u, agrupados.get(u.id) ?? [], asignacionPorUsuario.get(u.id), edades.get(u.id),
-    ));
+    const asignacionPorUsuario = new Map(
+      asignaciones
+        .slice()
+        .reverse()
+        .map((a) => [a.idUsuario, a]),
+    );
+    const voluntarios = usuarios.map((u) =>
+      this.expediente(
+        u,
+        agrupados.get(u.id) ?? [],
+        asignacionPorUsuario.get(u.id),
+        edades.get(u.id),
+      ),
+    );
     return {
       kpis: {
-        pendientesRevision: voluntarios.filter((v) => v.documentos.some((d) => d.estado === EstadoDocumento.PENDIENTE)).length,
-        observados: voluntarios.filter((v) => v.documentos.some((d) =>
-          d.estado === EstadoDocumento.OBSERVADO || d.estado === EstadoDocumento.RECHAZADO)).length,
+        pendientesRevision: voluntarios.filter((v) =>
+          v.documentos.some((d) => d.estado === EstadoDocumento.PENDIENTE),
+        ).length,
+        observados: voluntarios.filter((v) =>
+          v.documentos.some(
+            (d) =>
+              d.estado === EstadoDocumento.OBSERVADO ||
+              d.estado === EstadoDocumento.RECHAZADO,
+          ),
+        ).length,
         habilitadosEsteSemestre: asignacionPorUsuario.size
-          ? [...asignacionPorUsuario.values()].filter((a) => a.habilitadoCampo).length : 0,
-        polizasProximasVencer: voluntarios.filter((v) => v.documentos.some((d) => {
-          if (d.tipoDocumento !== TipoDocumento.POLIZA_ACCIDENTES_APC7083 || !d.vigenciaFin) return false;
-          const plazo = new Date(d.vigenciaFin).getTime() - Date.now();
-          return plazo >= 0 && plazo < 30 * 86400000;
-        })).length,
+          ? [...asignacionPorUsuario.values()].filter((a) => a.habilitadoCampo)
+              .length
+          : 0,
+        polizasProximasVencer: voluntarios.filter((v) =>
+          v.documentos.some((d) => {
+            if (
+              d.tipoDocumento !== TipoDocumento.POLIZA_ACCIDENTES_APC7083 ||
+              !d.vigenciaFin
+            )
+              return false;
+            const plazo = new Date(d.vigenciaFin).getTime() - Date.now();
+            return plazo >= 0 && plazo < 30 * 86400000;
+          }),
+        ).length,
       },
       voluntarios,
     };
@@ -336,16 +504,24 @@ export class DocumentosService {
     actor?: UsuarioDocumentos,
   ) {
     const semestre = await this.gestion(seleccion);
-    const detalle = dto.estado === EstadoDocumento.APROBADO ? null : dto.observacionesValidacion?.trim() || null;
+    const detalle =
+      dto.estado === EstadoDocumento.APROBADO
+        ? null
+        : dto.observacionesValidacion?.trim() || null;
     if (dto.estado !== EstadoDocumento.APROBADO && !detalle) {
-      throw new BadRequestException('Indica el motivo para observar o rechazar este documento.');
+      throw new BadRequestException(
+        'Indica el motivo para observar o rechazar este documento.',
+      );
     }
     const encontrado = await this.docRepo.findOneBy({ id, semestre });
-    if (!encontrado) throw new NotFoundException('Documento no encontrado en esta gestión.');
+    if (!encontrado)
+      throw new NotFoundException('Documento no encontrado en esta gestión.');
     if (actor?.rol === Role.CATOLIDER) {
       const visibles = await this.asignacionesVisibles(actor, semestre);
       if (!visibles.some((a) => a.idUsuario === encontrado.userId)) {
-        throw new ForbiddenException('No tienes permiso para validar documentos de este voluntario.');
+        throw new ForbiddenException(
+          'No tienes permiso para validar documentos de este voluntario.',
+        );
       }
     }
 
@@ -353,12 +529,24 @@ export class DocumentosService {
       await this.bloquearExpediente(manager, encontrado.userId, semestre);
       const repo = manager.getRepository(DocumentoVoluntarioEntity);
       const doc = await repo.findOneBy({ id, semestre });
-      if (!doc) throw new NotFoundException('Documento no encontrado en esta gestión.');
-      if (!doc.enviadoRevisionEn) throw new ConflictException('El documento aún no se ha enviado a revisión.');
-      if (dto.enviadoRevisionEn && Date.parse(dto.enviadoRevisionEn) !== doc.enviadoRevisionEn.getTime()) {
-        throw new ConflictException('Se envió una versión nueva de este documento. Actualiza la bandeja antes de revisarlo.');
+      if (!doc)
+        throw new NotFoundException('Documento no encontrado en esta gestión.');
+      if (!doc.enviadoRevisionEn)
+        throw new ConflictException(
+          'El documento aún no se ha enviado a revisión.',
+        );
+      if (
+        dto.enviadoRevisionEn &&
+        Date.parse(dto.enviadoRevisionEn) !== doc.enviadoRevisionEn.getTime()
+      ) {
+        throw new ConflictException(
+          'Se envió una versión nueva de este documento. Actualiza la bandeja antes de revisarlo.',
+        );
       }
-      if (doc.estado === dto.estado && doc.observacionesValidacion === detalle) {
+      if (
+        doc.estado === dto.estado &&
+        doc.observacionesValidacion === detalle
+      ) {
         return this.documentoParaVista(doc);
       }
       doc.estado = dto.estado;
@@ -367,7 +555,13 @@ export class DocumentosService {
       doc.validadoPor = adminId;
       await repo.save(doc);
       if (doc.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083) {
-        await this.actualizarHabilitacion(manager, doc.userId, semestre, 'polizaValidada', doc.estado === EstadoDocumento.APROBADO);
+        await this.actualizarHabilitacion(
+          manager,
+          doc.userId,
+          semestre,
+          'polizaValidada',
+          doc.estado === EstadoDocumento.APROBADO,
+        );
       }
       await this.notificaciones.documentoValidado(manager, doc);
       return this.documentoParaVista(doc);
@@ -381,10 +575,22 @@ export class DocumentosService {
     campo: 'polizaValidada' | 'induccionCompletada',
     valor: boolean,
   ) {
-    const complemento = campo === 'polizaValidada' ? 'induccion_completada' : 'poliza_validada';
-    await manager.createQueryBuilder().update(AsignacionUbicacionEntity)
-      .set({ [campo]: valor, habilitadoCampo: () => `CASE WHEN :valor THEN ${complemento} ELSE false END` })
-      .where({ idUsuario: userId, semestre, activo: true, estado: EstadoAsignacion.ACTIVO })
+    const complemento =
+      campo === 'polizaValidada' ? 'induccion_completada' : 'poliza_validada';
+    await manager
+      .createQueryBuilder()
+      .update(AsignacionUbicacionEntity)
+      .set({
+        [campo]: valor,
+        habilitadoCampo: () =>
+          `CASE WHEN :valor THEN ${complemento} ELSE false END`,
+      })
+      .where({
+        idUsuario: userId,
+        semestre,
+        activo: true,
+        estado: EstadoAsignacion.ACTIVO,
+      })
       .setParameter('valor', valor)
       .execute();
   }
@@ -393,12 +599,18 @@ export class DocumentosService {
     return {
       nombre: 'Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
       url: '/docs/plantillas/Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
-      instrucciones: 'Completar los datos del padre, madre o tutor legal y del voluntario menor. Adjuntar la autorización firmada y una copia del CI del tutor.',
+      instrucciones:
+        'Completar los datos del padre, madre o tutor legal y del voluntario menor. Adjuntar la autorización firmada y una copia del CI del tutor.',
     };
   }
 
-  private lideraProyecto(asignacion: AsignacionUbicacionEntity, user: UsuarioDocumentos, proyectoLiderado?: number) {
-    return user.rol === Role.ADMIN_PASTORAL || (
+  private lideraProyecto(
+    asignacion: AsignacionUbicacionEntity,
+    user: UsuarioDocumentos,
+    proyectoLiderado?: number,
+  ) {
+    return (
+      user.rol === Role.ADMIN_PASTORAL ||
       asignacion.proyecto.catolider_titular_id === user.id ||
       asignacion.proyecto.catolider_aprendiz_id === user.id ||
       asignacion.idProyecto === proyectoLiderado
@@ -408,18 +620,30 @@ export class DocumentosService {
   private async proyectoLiderado(user: UsuarioDocumentos, semestre: string) {
     if (user.rol !== Role.CATOLIDER) return undefined;
     const lider = await this.userRepo.findOneBy({
-      id: user.id, rol: Role.CATOLIDER, activo: true, esCatoliderVigente: true, semestreLiderazgo: semestre,
+      id: user.id,
+      rol: Role.CATOLIDER,
+      activo: true,
+      esCatoliderVigente: true,
+      semestreLiderazgo: semestre,
     });
     return lider?.proyectoReceptorAsignadoId;
   }
 
-  private async asignacionesVisibles(user: UsuarioDocumentos, semestre: string, proyectoId?: number) {
+  private async asignacionesVisibles(
+    user: UsuarioDocumentos,
+    semestre: string,
+    proyectoId?: number,
+  ) {
     const [asignaciones, proyectoLiderado] = await Promise.all([
       this.buscarAsignaciones(semestre),
       this.proyectoLiderado(user, semestre),
     ]);
-    return asignaciones.filter((a) => a.proyecto && this.lideraProyecto(a, user, proyectoLiderado)
-      && (!proyectoId || a.idProyecto === proyectoId));
+    return asignaciones.filter(
+      (a) =>
+        a.proyecto &&
+        this.lideraProyecto(a, user, proyectoLiderado) &&
+        (!proyectoId || a.idProyecto === proyectoId),
+    );
   }
 
   private fechaBolivia(fecha: Date): string {
@@ -447,25 +671,32 @@ export class DocumentosService {
 
   async obtenerProyectosInduccion(user: UsuarioDocumentos, seleccion?: string) {
     const semestre = await this.gestion(seleccion);
-    const [asignaciones, proyectosSemestre, proyectoLiderado] = await Promise.all([
-      this.asignacionesVisibles(user, semestre),
-      this.proyectoRepo.find({ where: { semestre, activo: true } }),
-      this.proyectoLiderado(user, semestre),
-    ]);
+    const [asignaciones, proyectosSemestre, proyectoLiderado] =
+      await Promise.all([
+        this.asignacionesVisibles(user, semestre),
+        this.proyectoRepo.find({ where: { semestre, activo: true } }),
+        this.proyectoLiderado(user, semestre),
+      ]);
     const mapa = new Map<number, { id: number; nombre: string }>();
     for (const a of asignaciones) {
-      mapa.set(a.idProyecto, { id: a.idProyecto, nombre: a.proyecto.nombreProyecto });
+      mapa.set(a.idProyecto, {
+        id: a.idProyecto,
+        nombre: a.proyecto.nombreProyecto,
+      });
     }
     for (const p of proyectosSemestre) {
-      const visible = user.rol === Role.ADMIN_PASTORAL
-        || p.catolider_titular_id === user.id
-        || p.catolider_aprendiz_id === user.id
-        || p.id === proyectoLiderado;
+      const visible =
+        user.rol === Role.ADMIN_PASTORAL ||
+        p.catolider_titular_id === user.id ||
+        p.catolider_aprendiz_id === user.id ||
+        p.id === proyectoLiderado;
       if (visible) {
         mapa.set(p.id, { id: p.id, nombre: p.nombreProyecto });
       }
     }
-    return [...mapa.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    return [...mapa.values()].sort((a, b) =>
+      a.nombre.localeCompare(b.nombre, 'es'),
+    );
   }
 
   async obtenerSesionesInduccion(user: UsuarioDocumentos, seleccion?: string) {
@@ -480,28 +711,44 @@ export class DocumentosService {
     }
     const proyectos = await this.obtenerProyectosInduccion(user, semestre);
     return sesiones
-      .filter((sesion) => !sesion.proyectoId || proyectos.some((p) => p.id === sesion.proyectoId))
+      .filter(
+        (sesion) =>
+          !sesion.proyectoId ||
+          proyectos.some((p) => p.id === sesion.proyectoId),
+      )
       .map((s) => this.sesionParaVista(s));
   }
 
-  async crearSesionInduccion(dto: CreateSesionInduccionDto, user: UsuarioDocumentos, seleccion?: string) {
+  async crearSesionInduccion(
+    dto: CreateSesionInduccionDto,
+    user: UsuarioDocumentos,
+    seleccion?: string,
+  ) {
     const semestre = await this.gestion(seleccion);
     if (dto.proyectoId) {
       const proyectos = await this.obtenerProyectosInduccion(user, semestre);
       if (!proyectos.some((p) => p.id === dto.proyectoId)) {
-        throw new BadRequestException('El proyecto no está disponible para tu gestión en este semestre.');
+        throw new BadRequestException(
+          'El proyecto no está disponible para tu gestión en este semestre.',
+        );
       }
     }
     const titulo = dto.titulo.trim();
-    if (!titulo) throw new BadRequestException('Indica el título de la sesión.');
-    const guardada = await this.sesionRepo.save(this.sesionRepo.create({
-      ...dto,
-      titulo,
-      fechaHora: new Date(dto.fechaHora),
-      modalidad: dto.modalidad ?? 'PRESENCIAL',
-      semestre,
-    }));
-    const completa = await this.sesionRepo.findOne({ where: { id: guardada.id }, relations: { proyecto: true } });
+    if (!titulo)
+      throw new BadRequestException('Indica el título de la sesión.');
+    const guardada = await this.sesionRepo.save(
+      this.sesionRepo.create({
+        ...dto,
+        titulo,
+        fechaHora: new Date(dto.fechaHora),
+        modalidad: dto.modalidad ?? 'PRESENCIAL',
+        semestre,
+      }),
+    );
+    const completa = await this.sesionRepo.findOne({
+      where: { id: guardada.id },
+      relations: { proyecto: true },
+    });
     return this.sesionParaVista(completa ?? guardada);
   }
 
@@ -512,40 +759,61 @@ export class DocumentosService {
     seleccion?: string,
   ) {
     const semestre = await this.gestion(seleccion);
-    const sesion = await this.sesionRepo.findOne({ where: { id, semestre }, relations: { proyecto: true } });
-    if (!sesion) throw new NotFoundException('Sesión de inducción no encontrada en esta gestión.');
+    const sesion = await this.sesionRepo.findOne({
+      where: { id, semestre },
+      relations: { proyecto: true },
+    });
+    if (!sesion)
+      throw new NotFoundException(
+        'Sesión de inducción no encontrada en esta gestión.',
+      );
 
     if (user.rol === Role.CATOLIDER) {
       const proyectos = await this.obtenerProyectosInduccion(user, semestre);
-      if (sesion.proyectoId && !proyectos.some((p) => p.id === sesion.proyectoId)) {
-        throw new ForbiddenException('No tienes permiso para editar esta sesión.');
+      if (
+        sesion.proyectoId &&
+        !proyectos.some((p) => p.id === sesion.proyectoId)
+      ) {
+        throw new ForbiddenException(
+          'No tienes permiso para editar esta sesión.',
+        );
       }
       if (dto.proyectoId && !proyectos.some((p) => p.id === dto.proyectoId)) {
-        throw new ForbiddenException('No tienes acceso al proyecto seleccionado.');
+        throw new ForbiddenException(
+          'No tienes acceso al proyecto seleccionado.',
+        );
       }
     } else if (dto.proyectoId) {
       const proyectos = await this.obtenerProyectosInduccion(user, semestre);
       if (!proyectos.some((p) => p.id === dto.proyectoId)) {
-        throw new BadRequestException('El proyecto no está disponible en esta gestión.');
+        throw new BadRequestException(
+          'El proyecto no está disponible en esta gestión.',
+        );
       }
     }
 
     if (dto.titulo !== undefined) {
       const titulo = dto.titulo.trim();
-      if (!titulo) throw new BadRequestException('Indica el título de la sesión.');
+      if (!titulo)
+        throw new BadRequestException('Indica el título de la sesión.');
       sesion.titulo = titulo;
     }
     if (dto.fechaHora !== undefined) sesion.fechaHora = new Date(dto.fechaHora);
     if (dto.modalidad !== undefined) sesion.modalidad = dto.modalidad;
-    if (dto.lugarEnlace !== undefined) sesion.lugarEnlace = dto.lugarEnlace?.trim() || undefined;
-    if (dto.facilitador !== undefined) sesion.facilitador = dto.facilitador?.trim() || undefined;
+    if (dto.lugarEnlace !== undefined)
+      sesion.lugarEnlace = dto.lugarEnlace?.trim() || undefined;
+    if (dto.facilitador !== undefined)
+      sesion.facilitador = dto.facilitador?.trim() || undefined;
     if (dto.proyectoId !== undefined) {
       sesion.proyectoId = dto.proyectoId ?? undefined;
       sesion.proyecto = undefined;
     }
 
     const guardada = await this.sesionRepo.save(sesion);
-    const completa = await this.sesionRepo.findOne({ where: { id: guardada.id }, relations: { proyecto: true } });
+    const completa = await this.sesionRepo.findOne({
+      where: { id: guardada.id },
+      relations: { proyecto: true },
+    });
     return this.sesionParaVista(completa ?? guardada);
   }
 
@@ -561,15 +829,32 @@ export class DocumentosService {
       this.obtenerSesionesInduccion(user, semestre),
     ]);
     const userIds = [...new Set(asignaciones.map((a) => a.idUsuario))];
-    const asistencias = userIds.length && sesiones.length ? await this.asistenciaRepo.find({
-      where: { userId: In(userIds), sesionInduccionId: In(sesiones.map((s) => s.id)) },
-    }) : [];
-    const asistenciaPorSesion = new Map(asistencias.map((a) => [`${a.userId}:${a.sesionInduccionId}`, a]));
-    const vistas = [...new Map(asignaciones.slice().reverse().map((a) => [a.idUsuario, a])).values()];
+    const asistencias =
+      userIds.length && sesiones.length
+        ? await this.asistenciaRepo.find({
+            where: {
+              userId: In(userIds),
+              sesionInduccionId: In(sesiones.map((s) => s.id)),
+            },
+          })
+        : [];
+    const asistenciaPorSesion = new Map(
+      asistencias.map((a) => [`${a.userId}:${a.sesionInduccionId}`, a]),
+    );
+    const vistas = [
+      ...new Map(
+        asignaciones
+          .slice()
+          .reverse()
+          .map((a) => [a.idUsuario, a]),
+      ).values(),
+    ];
     const participantes = vistas.flatMap((a) => {
       const usuario = a.usuario;
       if (!usuario) return [];
-      const aplicables = sesiones.filter((s) => !s.proyectoId || s.proyectoId === a.idProyecto);
+      const aplicables = sesiones.filter(
+        (s) => !s.proyectoId || s.proyectoId === a.idProyecto,
+      );
       const sesionesDetalle = aplicables.map((s) => {
         const reg = asistenciaPorSesion.get(`${a.idUsuario}:${s.id}`);
         return {
@@ -589,50 +874,72 @@ export class DocumentosService {
       });
       const totalSesiones = sesionesDetalle.length;
       const sesionesAsistidas = sesionesDetalle.filter((s) => s.asistio).length;
-      const reprogramar = sesionesDetalle.some((s) => s.estadoInduccion === EstadoInduccion.REPROGRAMAR);
-      const estadoInduccion = totalSesiones > 0 && sesionesAsistidas === totalSesiones
-        ? EstadoInduccion.COMPLETADA
-        : sesionesAsistidas > 0
-          ? EstadoInduccion.EN_PROCESO
-          : reprogramar
-            ? EstadoInduccion.REPROGRAMAR
-            : EstadoInduccion.PENDIENTE;
+      const reprogramar = sesionesDetalle.some(
+        (s) => s.estadoInduccion === EstadoInduccion.REPROGRAMAR,
+      );
+      const estadoInduccion =
+        totalSesiones > 0 && sesionesAsistidas === totalSesiones
+          ? EstadoInduccion.COMPLETADA
+          : sesionesAsistidas > 0
+            ? EstadoInduccion.EN_PROCESO
+            : reprogramar
+              ? EstadoInduccion.REPROGRAMAR
+              : EstadoInduccion.PENDIENTE;
       if (estado && estado !== estadoInduccion) return [];
 
-      const primeraConRegistro = aplicables.find((s) => asistenciaPorSesion.has(`${a.idUsuario}:${s.id}`)) ?? aplicables[0];
-      const registro = primeraConRegistro ? asistenciaPorSesion.get(`${a.idUsuario}:${primeraConRegistro.id}`) : undefined;
-      const observaciones = sesionesDetalle.find((s) => s.observaciones)?.observaciones ?? null;
+      const primeraConRegistro =
+        aplicables.find((s) =>
+          asistenciaPorSesion.has(`${a.idUsuario}:${s.id}`),
+        ) ?? aplicables[0];
+      const registro = primeraConRegistro
+        ? asistenciaPorSesion.get(`${a.idUsuario}:${primeraConRegistro.id}`)
+        : undefined;
+      const observaciones =
+        sesionesDetalle.find((s) => s.observaciones)?.observaciones ?? null;
 
-      return [{
-        id: registro?.id ?? null,
-        sesionId: primeraConRegistro?.id ?? null,
-        userId: a.idUsuario,
-        nombreCompleto: `${usuario.nombres} ${usuario.primerApellido} ${usuario.segundoApellido ?? ''}`.trim(),
-        ci: this.formatearCi(usuario),
-        rol: usuario.rol,
-        proyectoId: a.idProyecto,
-        proyectoAsignado: a.proyecto.nombreProyecto,
-        documentosHabilitados: a.polizaValidada,
-        asistio: totalSesiones > 0 && sesionesAsistidas === totalSesiones,
-        fechaCharla: registro?.fechaCharla ?? null,
-        recorridoSitio: registro?.recorridoSitio && /^\d{4}-\d{2}-\d{2}$/.test(registro.recorridoSitio)
-          ? registro.recorridoSitio : null,
-        estadoInduccion,
-        observaciones,
-        habilitadoCampo: a.habilitadoCampo,
-        totalSesiones,
-        sesionesAsistidas,
-        sesiones: sesionesDetalle,
-      }];
+      return [
+        {
+          id: registro?.id ?? null,
+          sesionId: primeraConRegistro?.id ?? null,
+          userId: a.idUsuario,
+          nombreCompleto:
+            `${usuario.nombres} ${usuario.primerApellido} ${usuario.segundoApellido ?? ''}`.trim(),
+          ci: this.formatearCi(usuario),
+          rol: usuario.rol,
+          proyectoId: a.idProyecto,
+          proyectoAsignado: a.proyecto.nombreProyecto,
+          documentosHabilitados: a.polizaValidada,
+          asistio: totalSesiones > 0 && sesionesAsistidas === totalSesiones,
+          fechaCharla: registro?.fechaCharla ?? null,
+          recorridoSitio:
+            registro?.recorridoSitio &&
+            /^\d{4}-\d{2}-\d{2}$/.test(registro.recorridoSitio)
+              ? registro.recorridoSitio
+              : null,
+          estadoInduccion,
+          observaciones,
+          habilitadoCampo: a.habilitadoCampo,
+          totalSesiones,
+          sesionesAsistidas,
+          sesiones: sesionesDetalle,
+        },
+      ];
     });
     return {
       kpis: {
-        voluntariosHabilitados: participantes.filter((p) => p.habilitadoCampo).length,
-        induccionCompletada: participantes.filter((p) => p.estadoInduccion === EstadoInduccion.COMPLETADA).length,
-        pendientesInduccion: participantes.filter((p) =>
-          p.estadoInduccion === EstadoInduccion.PENDIENTE || p.estadoInduccion === EstadoInduccion.EN_PROCESO,
+        voluntariosHabilitados: participantes.filter((p) => p.habilitadoCampo)
+          .length,
+        induccionCompletada: participantes.filter(
+          (p) => p.estadoInduccion === EstadoInduccion.COMPLETADA,
         ).length,
-        reprogramarAsistencia: participantes.filter((p) => p.estadoInduccion === EstadoInduccion.REPROGRAMAR).length,
+        pendientesInduccion: participantes.filter(
+          (p) =>
+            p.estadoInduccion === EstadoInduccion.PENDIENTE ||
+            p.estadoInduccion === EstadoInduccion.EN_PROCESO,
+        ).length,
+        reprogramarAsistencia: participantes.filter(
+          (p) => p.estadoInduccion === EstadoInduccion.REPROGRAMAR,
+        ).length,
       },
       participantes,
     };
@@ -644,57 +951,81 @@ export class DocumentosService {
     idProyecto: number,
     semestre: string,
   ) {
-    const sesiones = await manager.getRepository(SesionInduccionEntity).find({ where: { semestre } });
-    const aplicables = sesiones.filter((s) => !s.proyectoId || s.proyectoId === idProyecto);
-    if (!aplicables.length) {
-      await this.actualizarHabilitacion(manager, userId, semestre, 'induccionCompletada', false);
-      return false;
-    }
-    const asistencias = await manager.getRepository(AsistenciaInduccionEntity).findBy({
+    const completa = await induccionCompleta(
+      manager,
       userId,
-      sesionInduccionId: In(aplicables.map((s) => s.id)),
-      asistio: true,
-    });
-    const asistidas = new Set(asistencias.map((a) => a.sesionInduccionId));
-    const completa = aplicables.every((s) => asistidas.has(s.id));
-    await this.actualizarHabilitacion(manager, userId, semestre, 'induccionCompletada', completa);
+      idProyecto,
+      semestre,
+    );
+    await this.actualizarHabilitacion(
+      manager,
+      userId,
+      semestre,
+      'induccionCompletada',
+      completa,
+    );
     return completa;
   }
 
-  async registrarAsistenciaInduccion(dto: RegistrarAsistenciaInduccionDto, user: UsuarioDocumentos, seleccion?: string) {
+  async registrarAsistenciaInduccion(
+    dto: RegistrarAsistenciaInduccionDto,
+    user: UsuarioDocumentos,
+    seleccion?: string,
+  ) {
     const semestre = await this.gestion(seleccion);
 
     if (Array.isArray(dto.asistencias)) {
-      if (!dto.userId) throw new BadRequestException('Indica el participante para guardar su asistencia.');
+      if (!dto.userId)
+        throw new BadRequestException(
+          'Indica el participante para guardar su asistencia.',
+        );
       const visibles = await this.asignacionesVisibles(user, semestre);
       const asignacion = visibles.find((a) => a.idUsuario === dto.userId);
       if (!asignacion) {
-        throw new ForbiddenException('No tienes acceso a modificar la asistencia de este participante.');
+        throw new ForbiddenException(
+          'No tienes acceso a modificar la asistencia de este participante.',
+        );
       }
       const sesiones = await this.sesionRepo.find({ where: { semestre } });
       const aplicables = new Map(
         sesiones
-          .filter((s) => !s.proyectoId || s.proyectoId === asignacion.idProyecto)
+          .filter(
+            (s) => !s.proyectoId || s.proyectoId === asignacion.idProyecto,
+          )
           .map((s) => [s.id, s]),
       );
       for (const item of dto.asistencias) {
         if (!aplicables.has(item.sesionId)) {
-          throw new ForbiddenException('Una o más sesiones no corresponden al proyecto de este participante.');
+          throw new ForbiddenException(
+            'Una o más sesiones no corresponden al proyecto de este participante.',
+          );
         }
       }
 
       return this.dataSource.transaction(async (manager) => {
         await this.bloquearExpediente(manager, dto.userId!, semestre);
         const repo = manager.getRepository(AsistenciaInduccionEntity);
-        const observacion = dto.observaciones !== undefined ? dto.observaciones?.trim() || null : undefined;
+        const observacion =
+          dto.observaciones !== undefined
+            ? dto.observaciones?.trim() || null
+            : undefined;
         const guardados: AsistenciaInduccionEntity[] = [];
 
         for (const item of dto.asistencias!) {
           const sesion = aplicables.get(item.sesionId)!;
-          const registro = await repo.findOneBy({ userId: dto.userId!, sesionInduccionId: item.sesionId })
-            ?? repo.create({ userId: dto.userId!, sesionInduccionId: item.sesionId });
+          const registro =
+            (await repo.findOneBy({
+              userId: dto.userId!,
+              sesionInduccionId: item.sesionId,
+            })) ??
+            repo.create({
+              userId: dto.userId!,
+              sesionInduccionId: item.sesionId,
+            });
           registro.asistio = item.asistio;
-          registro.fechaCharla = item.asistio ? this.fechaBolivia(sesion.fechaHora) : null;
+          registro.fechaCharla = item.asistio
+            ? this.fechaBolivia(sesion.fechaHora)
+            : null;
           registro.estadoInduccion = item.asistio
             ? EstadoInduccion.COMPLETADA
             : dto.reprogramar
@@ -718,34 +1049,49 @@ export class DocumentosService {
       });
     }
 
-    const existente = dto.asistenciaId ? await this.asistenciaRepo.findOneBy({ id: dto.asistenciaId }) : null;
+    const existente = dto.asistenciaId
+      ? await this.asistenciaRepo.findOneBy({ id: dto.asistenciaId })
+      : null;
     const userId = existente?.userId ?? dto.userId;
     const sesionId = existente?.sesionInduccionId ?? dto.sesionId;
     if ((dto.asistenciaId && !existente) || !userId || !sesionId) {
-      throw new NotFoundException('No se encontró la asistencia o no se indicó la sesión y el participante.');
+      throw new NotFoundException(
+        'No se encontró la asistencia o no se indicó la sesión y el participante.',
+      );
     }
     const [sesion, asignaciones, proyectoLiderado] = await Promise.all([
       this.sesionRepo.findOneBy({ id: sesionId, semestre }),
       this.buscarAsignaciones(semestre, [userId]),
       this.proyectoLiderado(user, semestre),
     ]);
-    if (!sesion) throw new NotFoundException('Sesión no encontrada en la gestión seleccionada.');
-    const asignacion = asignaciones.find((a) => a.proyecto
-      && (!sesion.proyectoId || sesion.proyectoId === a.idProyecto)
-      && this.lideraProyecto(a, user, proyectoLiderado));
+    if (!sesion)
+      throw new NotFoundException(
+        'Sesión no encontrada en la gestión seleccionada.',
+      );
+    const asignacion = asignaciones.find(
+      (a) =>
+        a.proyecto &&
+        (!sesion.proyectoId || sesion.proyectoId === a.idProyecto) &&
+        this.lideraProyecto(a, user, proyectoLiderado),
+    );
     if (!asignacion) {
-      throw new ForbiddenException('No tienes acceso a modificar la asistencia de este participante.');
+      throw new ForbiddenException(
+        'No tienes acceso a modificar la asistencia de este participante.',
+      );
     }
 
     return this.dataSource.transaction(async (manager) => {
       await this.bloquearExpediente(manager, userId, semestre);
       const repo = manager.getRepository(AsistenciaInduccionEntity);
-      const registro = await repo.findOneBy({ userId, sesionInduccionId: sesionId }) ??
+      const registro =
+        (await repo.findOneBy({ userId, sesionInduccionId: sesionId })) ??
         repo.create({ userId, sesionInduccionId: sesionId });
       if (dto.asistio !== undefined) registro.asistio = dto.asistio;
       if (dto.fechaCharla !== undefined) registro.fechaCharla = dto.fechaCharla;
-      if (dto.recorridoSitio !== undefined) registro.recorridoSitio = dto.recorridoSitio;
-      if (dto.observaciones !== undefined) registro.observaciones = dto.observaciones?.trim() || null;
+      if (dto.recorridoSitio !== undefined)
+        registro.recorridoSitio = dto.recorridoSitio;
+      if (dto.observaciones !== undefined)
+        registro.observaciones = dto.observaciones?.trim() || null;
       if (registro.asistio && !registro.fechaCharla) {
         registro.fechaCharla = this.fechaBolivia(sesion.fechaHora);
       }
@@ -756,7 +1102,12 @@ export class DocumentosService {
           ? EstadoInduccion.REPROGRAMAR
           : EstadoInduccion.PENDIENTE;
       const guardado = await repo.save(registro);
-      await this.sincronizarHabilitacionInduccion(manager, userId, asignacion.idProyecto, semestre);
+      await this.sincronizarHabilitacionInduccion(
+        manager,
+        userId,
+        asignacion.idProyecto,
+        semestre,
+      );
       return guardado;
     });
   }

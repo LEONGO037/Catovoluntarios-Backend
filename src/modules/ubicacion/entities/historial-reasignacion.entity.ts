@@ -32,7 +32,7 @@ export class HistorialReasignacionEntity {
   @Column({ type: 'int' })
   id_proyecto_destino: number;
 
-  @Column({ type: 'varchar', length: 20, name: 'semestre', default: '2/2026' })
+  @Column({ type: 'varchar', length: 20, name: 'semestre' })
   semestre: string;
 
   @Column({

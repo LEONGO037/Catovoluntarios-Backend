@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import databaseConfig from './config/database.config';
@@ -21,6 +21,7 @@ import { AsistenciaModule } from './modules/asistencia/asistencia.module';
 import { GestionesModule } from './modules/gestiones/gestiones.module';
 import { AuthenticationGuard } from './common/guards/authentication.guard';
 
+import { ParametrosModule } from './modules/parametros/parametros.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -32,7 +33,7 @@ import { AuthenticationGuard } from './common/guards/authentication.guard';
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
-        const dbConfig = configService.get('database');
+        const dbConfig = configService.get<TypeOrmModuleOptions>('database');
         if (!dbConfig) {
           throw new Error('Configuración de base de datos no encontrada');
         }
@@ -53,8 +54,12 @@ import { AuthenticationGuard } from './common/guards/authentication.guard';
     EntrevistasModule,
     AsistenciaModule,
     GestionesModule,
+    ParametrosModule,
   ],
   controllers: [AppController],
-  providers: [AppService, { provide: APP_GUARD, useClass: AuthenticationGuard }],
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: AuthenticationGuard },
+  ],
 })
 export class AppModule {}

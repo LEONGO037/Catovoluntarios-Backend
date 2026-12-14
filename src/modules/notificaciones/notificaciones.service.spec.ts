@@ -7,17 +7,19 @@ import { NotificacionesService } from './notificaciones.service';
 
 describe('NotificacionesService - eventos M01', () => {
   const notificacionesRepo = {
-    insert: jest.fn(async () => ({})),
-    find: jest.fn(async () => []),
-    update: jest.fn(async () => ({ affected: 1 })),
+    insert: jest.fn(() => Promise.resolve({})),
+    find: jest.fn(() => Promise.resolve([])),
+    update: jest.fn(() => Promise.resolve({ affected: 1 })),
   };
   const usersRepo = {
-    find: jest.fn(async () => [{ id: 1, rol: Role.ADMIN_PASTORAL, activo: true }]),
-    findOne: jest.fn(async () => null),
-    update: jest.fn(async () => ({ affected: 1 })),
+    find: jest.fn(() =>
+      Promise.resolve([{ id: 1, rol: Role.ADMIN_PASTORAL, activo: true }]),
+    ),
+    findOne: jest.fn(() => Promise.resolve(null)),
+    update: jest.fn(() => Promise.resolve({ affected: 1 })),
   };
   const mailService = {
-    sendBienvenidaVoluntarioEmail: jest.fn(async () => true),
+    sendBienvenidaVoluntarioEmail: jest.fn(() => Promise.resolve(true)),
   };
 
   const service = new NotificacionesService(
@@ -74,10 +76,17 @@ describe('NotificacionesService - eventos M01', () => {
       observado: false,
     });
 
-    expect(usersRepo.update).toHaveBeenCalledWith(55, { debeCambiarPassword: true });
     expect(usersRepo.update).toHaveBeenCalledWith(55, {
-      credencialesEnviadasEn: expect.any(Date),
+      debeCambiarPassword: true,
     });
+    const actualizacion = usersRepo.update.mock.calls.find(
+      (llamada: unknown[]) =>
+        typeof llamada[1] === 'object' &&
+        llamada[1] !== null &&
+        'credencialesEnviadasEn' in llamada[1],
+    ) as [number, { credencialesEnviadasEn: unknown }] | undefined;
+    expect(actualizacion?.[0]).toBe(55);
+    expect(actualizacion?.[1].credencialesEnviadasEn).toBeInstanceOf(Date);
     expect(notificacionesRepo.insert).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 55,
@@ -112,6 +121,10 @@ describe('NotificacionesService - eventos M01', () => {
     expect(mailService.sendBienvenidaVoluntarioEmail).not.toHaveBeenCalled();
     expect(notificacionesRepo.insert).not.toHaveBeenCalled();
     expect(usersRepo.update).not.toHaveBeenCalled();
-    expect(res).toEqual({ notificado: false, correoEnviado: false, yaEnviadas: true });
+    expect(res).toEqual({
+      notificado: false,
+      correoEnviado: false,
+      yaEnviadas: true,
+    });
   });
 });

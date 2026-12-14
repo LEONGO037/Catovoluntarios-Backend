@@ -34,7 +34,7 @@ export class ActividadEmergenteEntity extends BaseEntity {
   @Column({ type: 'int', name: 'cupo_maximo', nullable: true })
   cupoMaximo?: number | null;
 
-  @Column({ type: 'varchar', length: 20, default: '2/2026' })
+  @Column({ type: 'varchar', length: 20 })
   semestre: string;
 
   @Column({ type: 'boolean', default: true })
