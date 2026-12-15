@@ -4,7 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ParametrosService } from '../parametros/parametros.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   DataSource,
@@ -64,6 +66,8 @@ export class DocumentosService {
     private readonly storageService: StorageService,
     private readonly notificaciones: NotificacionesService,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly parametros?: ParametrosService,
   ) {}
 
   async obtenerGestiones() {
@@ -595,10 +599,29 @@ export class DocumentosService {
       .execute();
   }
 
-  obtenerModeloCartaMenores() {
+  async obtenerModeloCartaMenores() {
+    const [nombre, url, cartaCompromisoUrl] = await Promise.all([
+      this.parametros?.obtener(
+        'documentos.modelo_carta_menores_nombre',
+        'Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
+      ),
+      this.parametros?.obtener(
+        'documentos.modelo_carta_menores_url',
+        '/docs/plantillas/Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
+      ),
+      this.parametros?.obtener(
+        'documentos.carta_compromiso_url',
+        '/docs/plantillas/Compromiso_Catovoluntario_Pastoral_UCB_2_2026.pdf',
+      ),
+    ]);
     return {
-      nombre: 'Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
-      url: '/docs/plantillas/Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
+      nombre: nombre || 'Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
+      url:
+        url ||
+        '/docs/plantillas/Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
+      cartaCompromisoUrl:
+        cartaCompromisoUrl ||
+        '/docs/plantillas/Compromiso_Catovoluntario_Pastoral_UCB_2_2026.pdf',
       instrucciones:
         'Completar los datos del padre, madre o tutor legal y del voluntario menor. Adjuntar la autorización firmada y una copia del CI del tutor.',
     };

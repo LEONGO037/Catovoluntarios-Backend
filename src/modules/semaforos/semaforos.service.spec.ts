@@ -59,6 +59,7 @@ describe('SemaforosService', () => {
 
   const mockProyectoRepo = {
     findOne: jest.fn(),
+    find: jest.fn().mockResolvedValue([]),
   };
 
   const mockStorageService = {
@@ -206,7 +207,7 @@ describe('SemaforosService', () => {
       const plantilla = await service.generarPlantillaCertificado(1, '2/2026');
       expect(plantilla.nombreCompleto).toBe('Rodrigo Quispe Mendoza');
       expect(plantilla.ci).toBe('8392104 LP');
-      expect(plantilla.textoPreformateadoCopiar).toContain('CERTIFICADO DE CULMINACIÓN');
+      expect(plantilla.textoPreformateadoCopiar).toContain('CERTIFICA:');
       expect(plantilla.textoPreformateadoCopiar).toContain('Rodrigo Quispe Mendoza');
     });
   });

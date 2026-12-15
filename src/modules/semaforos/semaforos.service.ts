@@ -1,5 +1,6 @@
 import { CreatePlanillaSemaforoDto } from './dtos/create-planilla-semaforo.dto';
 import { GestionesService } from '../gestiones/gestiones.service';
+import { ParametrosService } from '../parametros/parametros.service';
 import {
   Injectable,
   BadRequestException,
@@ -139,6 +140,8 @@ export class SemaforosService {
     @Optional()
     @InjectRepository(PostulacionPremioEntity)
     private readonly postulacionPremioRepo?: Repository<PostulacionPremioEntity>,
+    @Optional()
+    private readonly parametrosService?: ParametrosService,
   ) {}
 
   // =========================================================================
@@ -1443,7 +1446,16 @@ export class SemaforosService {
     const gestion = semestre ?? (await this.gestionActual());
     if (!FORMATO_GESTION.test(gestion))
       throw new BadRequestException('Gestión inválida.');
-    const [asig, premios, certsFundacion] = await Promise.all([
+
+    const [
+      asig,
+      todasAsignaciones,
+      proyectosLiderados,
+      premiosHistoricos,
+      certsFundacion,
+      firmanteNombre,
+      firmanteCargo,
+    ] = await Promise.all([
       this.asignacionRepo.findOne({
         where: {
           idUsuario: usuarioId,
@@ -1451,43 +1463,58 @@ export class SemaforosService {
           ...(proyectoId ? { idProyecto: proyectoId } : {}),
         },
         relations: { usuario: true, proyecto: true, asistencias: true },
-        select: {
-          id: true,
-          activo: true,
-          usuario: {
-            id: true,
-            nombres: true,
-            primerApellido: true,
-            segundoApellido: true,
-            ci: true,
-            carrera: true,
-          },
-          proyecto: { id: true, nombre_proyecto: true },
-          asistencias: {
-            id: true,
-            horasCalculadas: true,
-            tareasRealizadas: true,
-            estadoAprobacion: true,
-          },
-        },
         order: { activo: 'DESC', id: 'DESC' },
       }),
+      this.asignacionRepo.find({
+        where: { idUsuario: usuarioId },
+        relations: { proyecto: true, asistencias: true },
+        order: { id: 'ASC' },
+      }),
+      this.proyectoRepo.find
+        ? this.proyectoRepo.find({
+            where: [
+              { catolider_titular_id: usuarioId },
+              { catolider_aprendiz_id: usuarioId },
+            ],
+            select: { id: true, semestre: true, nombre_proyecto: true },
+          })
+        : Promise.resolve([]),
       this.premioRepo.find({
-        where: { idUsuario: usuarioId, semestre: gestion },
+        where: { idUsuario: usuarioId },
         order: { id: 'DESC' },
       }),
       this.certificadoFundacionRepo.find({
         where: { idUsuario: usuarioId, semestre: gestion },
         order: { id: 'DESC' },
       }),
+      this.parametrosService?.obtener(
+        'certificado.firmante_nombre',
+        'Fr. Armando Roberto Sejas Escalera OCD',
+      ),
+      this.parametrosService?.obtener(
+        'certificado.firmante_cargo',
+        'Director Pastoral de Sede La Paz',
+      ),
     ]);
-    if (!asig?.usuario)
-      throw new NotFoundException(
-        'No hay una asignación para esta persona en la gestión seleccionada.',
-      );
 
-    const { usuario, proyecto } = asig;
-    const proyectoNombre = proyecto.nombreProyecto;
+    const usuario =
+      asig?.usuario ??
+      (await this.userRepo.findOne({ where: { id: usuarioId } }));
+    if (!usuario || (!asig && todasAsignaciones.length === 0)) {
+      throw new NotFoundException(
+        'No hay una asignación para esta persona en el programa.',
+      );
+    }
+
+    const asignacionesHistoricas =
+      Array.isArray(todasAsignaciones) && todasAsignaciones.length > 0
+        ? todasAsignaciones
+        : asig
+          ? [asig]
+          : [];
+    const baseAsig =
+      asig ?? asignacionesHistoricas[asignacionesHistoricas.length - 1];
+    const proyectoNombre = baseAsig.proyecto.nombreProyecto;
     const nombreCompleto = [
       usuario.nombres,
       usuario.primerApellido,
@@ -1497,48 +1524,100 @@ export class SemaforosService {
       .join(' ');
     const { ci } = usuario;
     const carrera = usuario.carrera ?? '';
-    const asistencias = this.asistenciasValidadas(asig);
-    const horas = Number(
-      asistencias
-        .reduce((sum, ast) => sum + Number(ast.horasCalculadas), 0)
-        .toFixed(2),
+
+    // Consolidación histórica de horas, gestiones, proyectos y actividades
+    const mapaAmbitos = new Map<
+      string,
+      { proyecto: string; gestiones: Set<string>; actividades: Set<string> }
+    >();
+    const gestionesHistoricas = new Set<string>();
+    let horasHistoricasTotal = 0;
+
+    for (const row of asignacionesHistoricas) {
+      gestionesHistoricas.add(row.semestre || gestion);
+      const validas = this.asistenciasValidadas(row);
+      horasHistoricasTotal += validas.reduce(
+        (sum, ast) => sum + Number(ast.horasCalculadas),
+        0,
+      );
+      const nombreProy = row.proyecto?.nombreProyecto || proyectoNombre;
+      const entry = mapaAmbitos.get(nombreProy) ?? {
+        proyecto: nombreProy,
+        gestiones: new Set<string>(),
+        actividades: new Set<string>(),
+      };
+      entry.gestiones.add(row.semestre || gestion);
+      const actProyecto = row.proyecto?.actividades_semestre_actual?.trim();
+      if (actProyecto) {
+        entry.actividades.add(actProyecto);
+      } else {
+        for (const a of validas) {
+          if (a.tareasRealizadas?.trim()) {
+            entry.actividades.add(a.tareasRealizadas.trim());
+          }
+        }
+      }
+      mapaAmbitos.set(nombreProy, entry);
+    }
+
+    const horas = Number(horasHistoricasTotal.toFixed(2));
+    const nivelCalc = nivelPorHoras(horas);
+    const nivelEtiqueta =
+      nivelCalc === 'SUPER_PRO'
+        ? 'CATOVOLUNTARIO/A SUPER PRO'
+        : nivelCalc === 'PRO'
+          ? 'CATOVOLUNTARIO/A PRO'
+          : 'CATOVOLUNTARIO/A JUNIOR';
+
+    const gestionesOrdenadas = [...gestionesHistoricas].sort(compararGestion);
+    const periodoTexto =
+      gestionesOrdenadas.length > 1
+        ? `durante las gestiones ${gestionesOrdenadas.join(', ')}`
+        : `durante el semestre ${gestionesOrdenadas[0] ?? gestion}`;
+
+    const gestionesCatoliderSet = new Set<string>(
+      (Array.isArray(proyectosLiderados) ? proyectosLiderados : [])
+        .map((p) => p.semestre)
+        .filter(Boolean),
     );
-    const actividadesRealizadas = [
-      ...new Set(
-        asistencias
-          .map(({ tareasRealizadas }) => tareasRealizadas?.trim())
-          .filter(Boolean),
-      ),
-    ].join('; ');
+    if (usuario.semestreLiderazgo?.trim()) {
+      gestionesCatoliderSet.add(usuario.semestreLiderazgo.trim());
+    }
+    const gestionesCatolider = [...gestionesCatoliderSet].sort(compararGestion);
+
+    const ambitos = [...mapaAmbitos.values()].map((a) => ({
+      proyecto: a.proyecto,
+      gestiones: [...a.gestiones].sort(compararGestion),
+      actividades: [...a.actividades].join('; '),
+    }));
+
     const fechaEmision = new Intl.DateTimeFormat('es-BO', {
       timeZone: 'America/La_Paz',
+      day: 'numeric',
       month: 'long',
       year: 'numeric',
     }).format(new Date());
 
+    const premios = Array.isArray(premiosHistoricos) ? premiosHistoricos : [];
+    const certs = Array.isArray(certsFundacion) ? certsFundacion : [];
     const textoPreformateadoCopiar = [
-      'CERTIFICADO DE CULMINACIÓN DE VOLUNTARIADO',
-      'PASTORAL UNIVERSITARIA — UNIVERSIDAD CATÓLICA BOLIVIANA «SAN PABLO»',
+      'EL SUSCRITO DIRECTOR DE PASTORAL DE SEDE LA PAZ',
+      'CERTIFICA:',
       '',
-      'Se certifica que ' +
-        nombreCompleto +
-        ' (CI: ' +
-        ci +
-        ') participó en el Programa de Voluntariado',
-      'Catovoluntarios durante la gestión ' +
-        gestion +
-        ' en el proyecto receptor «' +
-        proyectoNombre +
-        '».',
-      'Total de horas de voluntariado validadas: ' + horas + '.',
-      actividadesRealizadas
-        ? 'Actividades realizadas: ' + actividadesRealizadas
+      `Que el/la estudiante ${nombreCompleto}, con cédula de identidad N° ${ci}, de la carrera de ${carrera || 'Pregrado UCB'}, participó del Programa de CATOVOLUNTARIOS, cumpliendo un total de ${horas} horas de acción voluntaria, ${periodoTexto}, lo que lo/la califica como ${nivelEtiqueta}.`,
+      ambitos.length
+        ? `Ámbitos: ${ambitos.map((a) => `${a.proyecto} (${a.gestiones.join(', ')})`).join('; ')}.`
+        : '',
+      gestionesCatolider.length
+        ? `Además, se desempeñó como CATOLÍDER en la(s) gestión(es): ${gestionesCatolider.join(', ')}.`
         : '',
       '',
-      'La Paz, ' + fechaEmision + '.',
-      '',
-      'Director de Pastoral de Sede La Paz UCB',
-    ].join('\n');
+      `La Paz, ${fechaEmision}.`,
+      firmanteNombre || 'Fr. Armando Roberto Sejas Escalera OCD',
+      firmanteCargo || 'Director Pastoral de Sede La Paz',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     return {
       usuarioId,
@@ -1548,17 +1627,27 @@ export class SemaforosService {
       proyectoReceptor: proyectoNombre,
       semestre: gestion,
       horasCumplidas: horas,
+      nivelTexto: nivelEtiqueta,
+      periodoTexto,
+      ambitos,
+      gestionesCatolider,
       fechaEmision,
+      firmanteNombre:
+        firmanteNombre || 'Fr. Armando Roberto Sejas Escalera OCD',
+      firmanteCargo: firmanteCargo || 'Director Pastoral de Sede La Paz',
       distincionPremio: premios[0]?.nombrePremio,
       premios,
-      certificadosFundacion: certsFundacion.map((c) => ({
+      certificadosFundacion: certs.map((c) => ({
         id: c.id,
         nombreArchivo: c.nombreArchivo,
         urlPdf: c.urlPdf,
         fechaSubida: c.createdAt,
         observaciones: c.observaciones,
       })),
-      actividadesRealizadas,
+      actividadesRealizadas: ambitos
+        .map((a) => `${a.proyecto}: ${a.actividades}`)
+        .filter(Boolean)
+        .join(' | '),
       textoPreformateadoCopiar,
     };
   }

@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ParametrosService } from '../parametros/parametros.service';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -49,6 +50,8 @@ export class PortalVoluntarioService {
     private readonly liquidaciones: Repository<LiquidacionPasajeEntity>,
     @InjectRepository(PremioHistoricoEntity)
     private readonly premios: Repository<PremioHistoricoEntity>,
+    @Optional()
+    private readonly parametros?: ParametrosService,
   ) {
     this.metaSemestre = Number(config.get<string>('MIN_HOURS_SEMESTER')) || 40;
   }
@@ -98,6 +101,12 @@ export class PortalVoluntarioService {
     const horasSemestre = horasDe(delSemestre);
     const horasHistoricas = horasDe(suman);
     const nivel = calcularNivel(horasHistoricas);
+
+    const metaSemanalRaw = await this.parametros?.obtener(
+      'asistencia.meta_semanal_horas',
+      '4',
+    );
+    const metaSemanal = Number(metaSemanalRaw) > 0 ? Number(metaSemanalRaw) : 4;
 
     // Semana actual (lunes a domingo)
     const hoy = new Date();
@@ -202,7 +211,7 @@ export class PortalVoluntarioService {
           ),
         ),
         semanaActual: horasSemana,
-        metaSemanal: 4,
+        metaSemanal,
         porcentaje: Math.min(
           100,
           Math.round((horasSemestre / this.metaSemestre) * 100),

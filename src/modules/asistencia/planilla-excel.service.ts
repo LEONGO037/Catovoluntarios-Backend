@@ -102,9 +102,10 @@ export class PlanillaExcelService {
       voluntario: DatosVoluntarioPlanilla;
       hoja: HojaIndividual;
     }[],
+    entrega?: { nombre?: string | null; cargo?: string | null },
   ): Promise<Buffer> {
     const libro = this.nuevoLibro();
-    this.hojaMacro(libro.addWorksheet('Planilla macro'), datos);
+    this.hojaMacro(libro.addWorksheet('Planilla macro'), datos, entrega);
     const usados = new Set<string>();
     individuales.forEach(({ voluntario, hoja }, i) => {
       let nombre = this.nombreHoja(`${i + 1}. ${voluntario.nombre}`);
@@ -404,7 +405,11 @@ export class PlanillaExcelService {
     p.font = { size: 8, color: { argb: 'FF64748B' } };
   }
 
-  private hojaMacro(ws: Worksheet, datos: DatosMacroPlanilla): void {
+  private hojaMacro(
+    ws: Worksheet,
+    datos: DatosMacroPlanilla,
+    entrega?: { nombre?: string | null; cargo?: string | null },
+  ): void {
     ws.columns = [
       { width: 5 },
       { width: 32 },
@@ -553,8 +558,10 @@ export class PlanillaExcelService {
     t.alignment = CENTRO;
     ws.mergeCells(`F${firma + 1}:I${firma + 3}`);
     ws.mergeCells(`F${firma + 4}:I${firma + 4}`);
+    const entregaNombre = entrega?.nombre?.trim() || ENTREGA_NOMBRE;
+    const entregaCargo = entrega?.cargo?.trim() || ENTREGA_CARGO;
     const linea = ws.getCell(`F${firma + 4}`);
-    linea.value = `${ENTREGA_NOMBRE} — ${ENTREGA_CARGO}`;
+    linea.value = `${entregaNombre} — ${entregaCargo}`;
     linea.alignment = CENTRO;
     linea.border = { top: { style: 'thin', color: { argb: 'FF0F172A' } } };
   }

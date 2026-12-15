@@ -4,6 +4,7 @@ import {
   FileTypeValidator,
   Get,
   MaxFileSizeValidator,
+  Optional,
   Param,
   ParseFilePipe,
   ParseIntPipe,
@@ -15,6 +16,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { ParametrosService } from '../parametros/parametros.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { GetUser } from '../../common/decorators/get-user.decorator';
 import type { RequestUser } from '../../common/decorators/get-user.decorator';
@@ -179,6 +181,7 @@ export class PasajesController {
   constructor(
     private readonly pasajes: PasajesService,
     private readonly excel: PlanillaExcelService,
+    @Optional() private readonly parametros?: ParametrosService,
   ) {}
 
   @Get('resumen')
@@ -230,7 +233,14 @@ export class PasajesController {
         ind.hojas[0];
       if (hoja) individuales.push({ voluntario: ind.voluntario, hoja });
     }
-    const buffer = await this.excel.macro(macro, individuales);
+    const [entregaNombre, entregaCargo] = await Promise.all([
+      this.parametros?.obtener('pasajes.entrega_nombre'),
+      this.parametros?.obtener('pasajes.entrega_cargo'),
+    ]);
+    const buffer = await this.excel.macro(macro, individuales, {
+      nombre: entregaNombre,
+      cargo: entregaCargo,
+    });
     return archivoExcel(
       buffer,
       `Planilla_Pasajes_${macro.proyecto.nombre}_${macro.mesNombre}_${anio}`,
