@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
   ConflictException,
@@ -231,6 +232,8 @@ const MENSAJE_ETAPA_FINALIZADA =
 import { evaluarRequisitosCampo } from '../documentos/habilitacion-campo.util';
 @Injectable()
 export class UbicacionService {
+  private readonly logger = new Logger(UbicacionService.name);
+
   constructor(
     @InjectRepository(AsignacionUbicacionEntity)
     private readonly asignacionRepository: Repository<AsignacionUbicacionEntity>,
@@ -362,13 +365,24 @@ export class UbicacionService {
                 : null,
           };
         }
-      } catch {
-        // Fallback cuando no existe tabla semestres en entorno aislado de pruebas
+      } catch (error) {
+        this.logger.error(
+          'Error al consultar la gestión activa en semestres:',
+          error instanceof Error ? error.stack : String(error),
+        );
+        throw error;
+      }
+      if (!explicit) {
+        throw new BadRequestException(
+          'No existe una gestión activa configurada en el sistema.',
+        );
       }
     }
 
+    const now = new Date();
     return {
-      semestre: explicit || '2/2026',
+      semestre:
+        explicit || `${now.getMonth() < 6 ? 1 : 2}/${now.getFullYear()}`,
       fechaInicio: null,
     };
   }
@@ -409,8 +423,12 @@ export class UbicacionService {
             carrera: u.carrera || 'Sin registrar',
           };
         }
-      } catch {
-        // Continuar con identificador neutro en entornos aislados
+      } catch (error) {
+        this.logger.error(
+          `Error al consultar datos básicos del usuario ${idUsuario}:`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        throw error;
       }
     }
 
@@ -461,8 +479,12 @@ export class UbicacionService {
           mapa.set(Number(row.user_id), Number(row.edad_real));
         }
       }
-    } catch {
-      // Ignorar si las tablas relacionadas no existen en entorno aislado de pruebas
+    } catch (error) {
+      this.logger.error(
+        'Error al consultar edades de usuarios en UbicacionService:',
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw error;
     }
 
     return mapa;
@@ -506,7 +528,7 @@ export class UbicacionService {
       ? {
           id: postulacionId,
           codigoPostulacion: r.codigo_postulacion || '',
-          semestre: r.postulacion_semestre || '2/2026',
+          semestre: r.postulacion_semestre || '',
           tipoRelacionUcb: r.tipo_relacion_ucb || null,
           carrera: r.carrera || 'General',
           unidadTrabajo: r.unidad_trabajo || null,
@@ -720,8 +742,12 @@ export class UbicacionService {
     try {
       const rows = await this.dataSource.query<RawCandidatoRow[]>(sql, params);
       return (rows || []).map((r) => this.mapearFilaCandidato(r));
-    } catch {
-      return [];
+    } catch (error) {
+      this.logger.error(
+        `Error al consultar postulantes admitidos para gestión ${semestre}:`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw error;
     }
   }
 

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, OnModuleInit, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserEntity } from './entities/user.entity';
@@ -7,140 +7,13 @@ import { AssignCatoliderDto, ResetCatolideresDto } from './dtos/assign-catolider
 import * as bcrypt from 'bcryptjs';
 
 @Injectable()
-export class UsersService implements OnModuleInit {
+export class UsersService {
   private readonly logger = new Logger(UsersService.name);
 
   constructor(
     @InjectRepository(UserEntity)
     private readonly usersRepository: Repository<UserEntity>,
   ) {}
-
-  async onModuleInit() {
-    await this.seedDatosIniciales();
-  }
-
-  async seedDatosIniciales() {
-    try {
-      const totalCatolideres = await this.usersRepository.count({
-        where: { rol: Role.CATOLIDER },
-      });
-      if (totalCatolideres > 0) return;
-
-      this.logger.log('🌱 Inicializando datos semilla de Catolíderes y Voluntarios...');
-
-      const defaultHash = await bcrypt.hash('Catos2026!', 10);
-      const semillas = [
-        {
-          email: 'valeria.rios@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.CATOLIDER,
-          nombres: 'Valeria',
-          primerApellido: 'Ríos',
-          segundoApellido: 'Campero',
-          ci: '8345129',
-          activo: true,
-          esCatoliderVigente: true,
-          semestreLiderazgo: '2/2026',
-          modalidadLiderazgo: 'Catolíder y Voluntario de Campo',
-          proyectoReceptorAsignadoId: 1,
-        },
-        {
-          email: 'mateo.vargas@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.CATOLIDER,
-          nombres: 'Mateo',
-          primerApellido: 'Vargas',
-          segundoApellido: 'Mamani',
-          ci: '9124578',
-          activo: true,
-          esCatoliderVigente: true,
-          semestreLiderazgo: '2/2026',
-          modalidadLiderazgo: 'Solo Catolíder de Gestión',
-          proyectoReceptorAsignadoId: 2,
-        },
-        {
-          email: 'luciana.paredes@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.CATOLIDER,
-          nombres: 'Luciana',
-          primerApellido: 'Paredes',
-          segundoApellido: 'Mercado',
-          ci: '7234910',
-          activo: true,
-          esCatoliderVigente: true,
-          semestreLiderazgo: '2/2026',
-          modalidadLiderazgo: 'Catolíder y Voluntario de Campo',
-          proyectoReceptorAsignadoId: 3,
-        },
-        {
-          email: 'rodrigo.mendoza@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.VOLUNTARIO,
-          nombres: 'Rodrigo',
-          primerApellido: 'Mendoza',
-          segundoApellido: 'Salazar',
-          ci: '7412589',
-          activo: true,
-          esCatoliderVigente: false,
-        },
-        {
-          email: 'camila.alvarez@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.VOLUNTARIO,
-          nombres: 'Camila',
-          primerApellido: 'Álvarez',
-          segundoApellido: 'Quiroga',
-          ci: '6589412',
-          activo: true,
-          esCatoliderVigente: false,
-        },
-        {
-          email: 'andres.choque@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.VOLUNTARIO,
-          nombres: 'Andrés',
-          primerApellido: 'Choque',
-          segundoApellido: 'Limachi',
-          ci: '8934120',
-          activo: true,
-          esCatoliderVigente: false,
-        },
-        {
-          email: 'daniela.gutierrez@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.VOLUNTARIO,
-          nombres: 'Daniela',
-          primerApellido: 'Gutiérrez',
-          segundoApellido: 'Navarro',
-          ci: '9456123',
-          activo: true,
-          esCatoliderVigente: false,
-        },
-        {
-          email: 'sebastian.quiroga@ucb.edu.bo',
-          passwordHash: defaultHash,
-          rol: Role.VOLUNTARIO,
-          nombres: 'Sebastián',
-          primerApellido: 'Quiroga',
-          segundoApellido: 'Morales',
-          ci: '8123764',
-          activo: true,
-          esCatoliderVigente: false,
-        },
-      ];
-
-      for (const item of semillas) {
-        const exists = await this.usersRepository.findOne({ where: { email: item.email } });
-        if (!exists) {
-          const u = this.usersRepository.create(item);
-          await this.usersRepository.save(u);
-        }
-      }
-      this.logger.log('✅ Base de datos poblada exitosamente con Catolíderes y Voluntarios candidatos');
-    } catch (error) {
-      this.logger.warn(`Nota: Se omitió seed automático en inicio: ${error.message}`);
-    }
-  }
 
   async findByEmail(email: string): Promise<UserEntity | null> {
     return this.usersRepository.findOne({
@@ -309,8 +182,12 @@ export class UsersService implements OnModuleInit {
           [userId, proyectoId],
         );
       }
-    } catch {
-      // Ignorar si la tabla aún no existe en pruebas aisladas
+    } catch (error) {
+      this.logger.error(
+        `Error al sincronizar Catolíder ${userId} con proyecto ${proyectoId}:`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw error;
     }
   }
 
@@ -387,8 +264,12 @@ export class UsersService implements OnModuleInit {
           return { proyectoAsignadoId: rows[0].id, proyectoNombre: rows[0].nombre_proyecto };
         }
       }
-    } catch {
-      // Ignorar si falla la consulta auxiliar
+    } catch (error) {
+      this.logger.error(
+        `Error al consultar proyecto asignado para usuario ${user.id}:`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw error;
     }
     return user.proyectoReceptorAsignadoId ? { proyectoAsignadoId: user.proyectoReceptorAsignadoId } : {};
   }

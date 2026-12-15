@@ -189,19 +189,19 @@ export class ProyectoReceptorEntity {
     name: 'correo',
     nullable: true,
   })
-  correo?: string;
+  correo?: string | null;
 
-  get contactoEmail(): string | undefined {
+  get contactoEmail(): string | null | undefined {
     return this.correo;
   }
-  set contactoEmail(val: string | undefined) {
+  set contactoEmail(val: string | null | undefined) {
     this.correo = val;
   }
 
-  get contacto_email(): string | undefined {
+  get contacto_email(): string | null | undefined {
     return this.correo;
   }
-  set contacto_email(val: string | undefined) {
+  set contacto_email(val: string | null | undefined) {
     this.correo = val;
   }
 

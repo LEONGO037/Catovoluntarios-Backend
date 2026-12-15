@@ -42,7 +42,9 @@ export class CertificadosOficialesService {
         relations: { proyecto: true },
         order: { id: 'DESC' },
       }),
-      this.buscarAsignacion(this.solicitudes.manager, usuarioId, activa),
+      activa
+        ? this.buscarAsignacion(this.solicitudes.manager, usuarioId, activa)
+        : Promise.resolve(null),
     ]);
 
     return {
@@ -61,6 +63,9 @@ export class CertificadosOficialesService {
 
   async solicitar(usuarioId: number, rol: Role, semestre?: string) {
     const { activa } = await this.gestiones.obtenerOpciones();
+    if (!activa) {
+      throw new BadRequestException('No existe una gestión activa configurada para solicitar certificado.');
+    }
     if (semestre && semestre !== activa) {
       throw new BadRequestException('El certificado de Pastoral se solicita para la gestión activa.');
     }

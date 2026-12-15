@@ -125,12 +125,20 @@ export class ProyectosService {
           const match = nombre.match(/[12]\/\d{4}/);
           return match ? match[0] : nombre.trim();
         }
-      } catch {
-        // Fallback a gestion por defecto si la tabla semestres no esta disponible
+      } catch (error) {
+        this.logger.error(
+          'Error al consultar la gestión activa en la base de datos:',
+          error instanceof Error ? error.stack : String(error),
+        );
+        throw error;
       }
+      throw new BadRequestException(
+        'No existe una gestión académica activa configurada en el sistema.',
+      );
     }
 
-    return '2/2026';
+    const now = new Date();
+    return `${now.getMonth() < 6 ? 1 : 2}/${now.getFullYear()}`;
   }
 
   /**
@@ -260,8 +268,8 @@ export class ProyectosService {
       id_proyecto: p.id_proyecto,
       id_institucion: p.id_institucion ?? null,
       institucion: p.institucion ?? null,
-      semestre: p.semestre || '2/2026',
-      gestion: p.semestre || '2/2026',
+      semestre: p.semestre || '',
+      gestion: p.semestre || '',
       nombre_proyecto: p.nombre_proyecto,
       direccion_exacta: p.direccion_exacta,
       macrodistrito_zona: p.macrodistrito_zona ?? '',
@@ -337,11 +345,11 @@ export class ProyectosService {
         const nuevaInst = this.institucionRepository.create({
           nombre: createDto.nombre_proyecto.trim(),
           direccion_exacta: createDto.direccion_exacta || '',
-          macrodistrito_zona: createDto.macrodistrito_zona || 'Centro',
+          macrodistrito_zona: createDto.macrodistrito_zona?.trim() || null,
           nombre_supervisor_centro:
-            createDto.nombre_supervisor_centro || 'Supervisor Asignado',
-          telefono_contacto: createDto.telefono_contacto || '70000000',
-          correo: createDto.correo || 'centro@pastoral.ucb.edu.bo',
+            createDto.nombre_supervisor_centro?.trim() || null,
+          telefono_contacto: createDto.telefono_contacto?.trim() || null,
+          correo: createDto.correo?.trim() || null,
           fecha_inicio_convenio: createDto.fecha_inicio_convenio || null,
           fecha_fin_convenio: createDto.fecha_fin_convenio || null,
           activo: true,
@@ -371,8 +379,7 @@ export class ProyectosService {
       institucion.nombre_supervisor_centro;
     const telefono =
       createDto.telefono_contacto ?? institucion.telefono_contacto;
-    const correo =
-      createDto.correo ?? institucion.correo ?? 'centro@pastoral.ucb.edu.bo';
+    const correo = createDto.correo?.trim() ?? institucion.correo ?? null;
     const fechaInicio =
       createDto.fecha_inicio_convenio ??
       institucion.fecha_inicio_convenio ??
@@ -609,11 +616,13 @@ export class ProyectosService {
       .take(limit)
       .getManyAndCount();
 
+    const gestionFallback =
+      semestreFiltro || (await this.obtenerGestionActiva());
     const data: ProyectoConOcupacion[] = await Promise.all(
       proyectos.map(async (p) => {
         const activos = await this.contarActivosProyecto(
           p.id,
-          p.semestre || '2/2026',
+          p.semestre || gestionFallback,
         );
         return this.mapProyectoConOcupacion(p, activos);
       }),
@@ -624,7 +633,7 @@ export class ProyectosService {
       total,
       page,
       limit,
-      semestre_activo: semestreFiltro || (await this.obtenerGestionActiva()),
+      semestre_activo: gestionFallback,
     };
   }
 
@@ -683,7 +692,7 @@ export class ProyectosService {
 
     const activos = await this.contarActivosProyecto(
       p.id,
-      p.semestre || '2/2026',
+      p.semestre || (await this.obtenerGestionActiva()),
     );
     return this.mapProyectoConOcupacion(p, activos);
   }
@@ -706,7 +715,7 @@ export class ProyectosService {
       updateDto.semestre?.trim() ||
       updateDto.gestion?.trim() ||
       proyecto.semestre ||
-      '2/2026';
+      (await this.obtenerGestionActiva());
 
     let idInstitucionObjetivo = proyecto.id_institucion;
     if (updateDto.id_institucion !== undefined) {
@@ -747,7 +756,7 @@ export class ProyectosService {
     if (updateDto.cupo_maximo_voluntarios !== undefined) {
       const asignadosActivos = await this.contarActivosProyecto(
         id,
-        proyecto.semestre || '2/2026',
+        proyecto.semestre || semestreObjetivo,
       );
 
       if (updateDto.cupo_maximo_voluntarios < asignadosActivos) {
@@ -990,7 +999,7 @@ export class ProyectosService {
 
     const asignadosActivos = await this.contarActivosProyecto(
       id,
-      proyecto.semestre || '2/2026',
+      proyecto.semestre || (await this.obtenerGestionActiva()),
     );
 
     if (asignadosActivos > 0) {

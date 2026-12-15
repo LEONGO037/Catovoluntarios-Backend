@@ -113,7 +113,22 @@ export class PostulacionesService {
       const userManagerRepo = manager.getRepository(UserEntity);
 
       const anioActual = new Date().getFullYear();
-      const semestreFinal = createDto.semestre?.trim() || '2/2026';
+      let semestreFinal = createDto.semestre?.trim();
+      if (!semestreFinal) {
+        if (typeof manager.query === 'function') {
+          const rows: { codigo?: string }[] = await manager.query(
+            'SELECT codigo FROM semestres WHERE activo = TRUE ORDER BY fecha_inicio DESC LIMIT 1',
+          );
+          if (!rows?.[0]?.codigo) {
+            throw new BadRequestException(
+              'No existe una gestión activa configurada para postular.',
+            );
+          }
+          semestreFinal = rows[0].codigo;
+        } else {
+          semestreFinal = `${new Date().getMonth() < 6 ? 1 : 2}/${anioActual}`;
+        }
+      }
       const tipoDocumentoFinal =
         createDto.tipoDocumento === 'PASAPORTE' ? 'PASAPORTE' : 'CI';
       const expedidoFinal =

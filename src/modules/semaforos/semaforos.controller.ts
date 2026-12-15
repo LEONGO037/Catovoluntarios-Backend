@@ -209,7 +209,7 @@ export class SemaforosController {
     const pId = proyectoId ? parseInt(proyectoId, 10) : undefined;
     return await this.semaforosService.obtenerPanelReceptorCertificados(
       userId,
-      semestre || '2/2026',
+      semestre,
       Number.isFinite(pId) ? pId : undefined,
     );
   }
@@ -239,7 +239,7 @@ export class SemaforosController {
       file,
       Number.isFinite(proyectoId) ? proyectoId : 0,
       usuarioId,
-      semestre || '2/2026',
+      semestre,
       subidoPor,
       observaciones,
       calificacion,

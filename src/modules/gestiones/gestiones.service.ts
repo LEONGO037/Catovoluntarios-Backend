@@ -100,17 +100,17 @@ export class GestionesService implements OnModuleInit, OnModuleDestroy {
 
   async obtenerOpciones(): Promise<{
     opciones: string[];
-    activa: string;
+    activa: string | null;
     ubicacionFinalizada: boolean;
     ubicacionFinalizadaPorCodigo: Record<string, boolean>;
   }> {
     const gestiones = await this.listar();
     if (!gestiones.length) {
       return {
-        opciones: ['2/2026'],
-        activa: '2/2026',
+        opciones: [],
+        activa: null,
         ubicacionFinalizada: false,
-        ubicacionFinalizadaPorCodigo: { '2/2026': false },
+        ubicacionFinalizadaPorCodigo: {},
       };
     }
 

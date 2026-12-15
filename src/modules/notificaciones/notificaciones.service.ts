@@ -165,7 +165,7 @@ export class NotificacionesService {
     const detalle = datos.observaciones
       ? ` Motivo: "${datos.observaciones}".`
       : '';
-    const sem = datos.semestre || '2/2026';
+    const sem = datos.semestre?.trim() || '';
 
     await (
       manager?.getRepository(NotificacionEntity) ?? this.notificaciones

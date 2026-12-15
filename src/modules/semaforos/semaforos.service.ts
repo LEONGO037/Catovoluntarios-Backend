@@ -235,7 +235,7 @@ export class SemaforosService {
             mes: guardado.mes,
             anio: guardado.anio,
             observaciones: guardado.observacionesDesempeno,
-            semestre: asignacion.semestre || '2/2026',
+            semestre: asignacion.semestre || (await this.gestionActual()),
           },
           manager,
         );
@@ -301,7 +301,7 @@ export class SemaforosService {
   async obtenerReportesPorProyecto(
     proyectoId: number,
     mes?: string,
-    anio: number = 2026,
+    anio: number = new Date().getFullYear(),
     semestre?: string,
   ) {
     const proyecto = await this.proyectoRepo.findOne({
@@ -323,7 +323,7 @@ export class SemaforosService {
       relations: { usuario: true, semaforos: true, asistencias: true },
     });
 
-    const mesBusqueda = mes || 'Septiembre';
+    const mesBusqueda = mes || this.mesActualNombre();
     const indiceMes = MESES.indexOf(mesBusqueda.toLowerCase());
 
     const normalizarColorUi = (raw?: string | null): string => {
@@ -402,8 +402,8 @@ export class SemaforosService {
   }
 
   async obtenerResumenGeneralSemaforos(
-    mes: string = 'Septiembre',
-    anio: number = 2026,
+    mes: string = this.mesActualNombre(),
+    anio: number = new Date().getFullYear(),
   ) {
     const reportes = await this.semaforoRepo.find({
       where: { mes, anio },
@@ -728,7 +728,8 @@ export class SemaforosService {
     });
   }
 
-  async obtenerRankingDestacados(semestre = '2/2026', soloGanadores = false) {
+  async obtenerRankingDestacados(semestreParam?: string, soloGanadores = false) {
+    const semestre = semestreParam || (await this.gestionActual());
     const [periodo, gestion] = semestre.split('/').map(Number);
     const asignaciones = await this.asignacionRepo.find({
       where: { semestre },
@@ -1430,12 +1431,22 @@ export class SemaforosService {
     });
   }
 
-  async obtenerFeedbackProyecto(proyectoId: number, semestre = '2/2026') {
-    return this.buscarEvaluacion(proyectoId, semestre);
+  private mesActualNombre(): string {
+    const nombre = MESES[new Date().getMonth()] ?? 'enero';
+    return nombre.charAt(0).toUpperCase() + nombre.slice(1);
   }
 
-  private async gestionActual() {
-    return (await this.gestiones.obtenerOpciones()).activa;
+  private async gestionActual(): Promise<string> {
+    const activa = (await this.gestiones.obtenerOpciones()).activa;
+    if (!activa) {
+      throw new BadRequestException('No existe una gestión activa configurada.');
+    }
+    return activa;
+  }
+
+  async obtenerFeedbackProyecto(proyectoId: number, semestreParam?: string) {
+    const semestre = semestreParam || (await this.gestionActual());
+    return this.buscarEvaluacion(proyectoId, semestre);
   }
 
   async generarPlantillaCertificado(
@@ -1654,8 +1665,9 @@ export class SemaforosService {
 
   async obtenerPlantillasLote(
     proyectoId?: number,
-    semestre: string = '2/2026',
+    semestreParam?: string,
   ) {
+    const semestre = semestreParam || (await this.gestionActual());
     const where: FindOptionsWhere<AsignacionUbicacionEntity> = { semestre };
     if (proyectoId) {
       where.idProyecto = proyectoId;
@@ -1734,9 +1746,10 @@ export class SemaforosService {
 
   async obtenerPanelReceptorCertificados(
     usuarioId: number,
-    semestre: string = '2/2026',
+    semestreParam?: string,
     proyectoIdParam?: number,
   ) {
+    const semestre = semestreParam || (await this.gestionActual());
     const actor = await this.userRepo.findOne({ where: { id: usuarioId } });
     if (!actor) {
       throw new NotFoundException('Usuario autenticado no encontrado');
@@ -1892,11 +1905,12 @@ export class SemaforosService {
     file: Express.Multer.File,
     proyectoId: number,
     usuarioId: number,
-    semestre: string = '2/2026',
+    semestreParam?: string,
     subidoPor?: number,
     observaciones?: string,
     calificacionInstitucion?: number | null,
   ): Promise<CertificadoFundacionEntity> {
+    const semestre = semestreParam || (await this.gestionActual());
     if (
       calificacionInstitucion !== undefined &&
       calificacionInstitucion !== null &&

@@ -15,8 +15,11 @@ describe('AppController', () => {
   });
 
   describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
+    it('should return service health payload', () => {
+      expect(appController.getHealth()).toMatchObject({
+        status: 'ok',
+        service: 'Catovoluntarios UCB API',
+      });
     });
   });
 });

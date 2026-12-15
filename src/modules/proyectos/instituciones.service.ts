@@ -46,7 +46,7 @@ export class InstitucionesService {
       macrodistrito_zona: dto.macrodistrito_zona.trim(),
       nombre_supervisor_centro: dto.nombre_supervisor_centro.trim(),
       telefono_contacto: dto.telefono_contacto.trim(),
-      correo: dto.correo ?? 'centro@pastoral.ucb.edu.bo',
+      correo: dto.correo?.trim() || null,
       fecha_inicio_convenio: dto.fecha_inicio_convenio ?? null,
       fecha_fin_convenio: dto.fecha_fin_convenio ?? null,
       activo: true,

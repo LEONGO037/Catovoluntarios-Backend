@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
@@ -40,7 +40,11 @@ export class DashboardService {
   ) {}
 
   private async resolverGestion(semestre?: string): Promise<string> {
-    return semestre ?? (await this.gestiones.obtenerOpciones()).activa;
+    const activa = semestre ?? (await this.gestiones.obtenerOpciones()).activa;
+    if (!activa) {
+      throw new BadRequestException('No hay una gestión activa configurada.');
+    }
+    return activa;
   }
 
   private resolverMes(filtro: { mes?: number; anio?: number }) {

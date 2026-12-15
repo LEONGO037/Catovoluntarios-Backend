@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resend } from 'resend';
 
@@ -20,11 +20,37 @@ export class MailService {
     if (apiKey && apiKey !== 're_tu_api_key_aqui' && apiKey.startsWith('re_')) {
       this.resend = new Resend(apiKey);
       this.logger.log('📧 Servicio Resend inicializado correctamente con API Key.');
+    } else if (this.configService.get<string>('NODE_ENV') === 'production') {
+      this.logger.error(
+        '❌ RESEND_API_KEY no configurada en producción. El envío de correos fallará hasta configurarla.',
+      );
     } else {
       this.logger.warn(
-        '⚠️ RESEND_API_KEY no configurada o en modo demo. Los correos se simularán en los logs de consola.',
+        '⚠️ RESEND_API_KEY no configurada o en modo local. Los correos se simularán en los logs de consola.',
       );
     }
+  }
+
+  private manejarModoSinResend(
+    contexto: string,
+    destinatario: string,
+    detalles: string[] = [],
+  ): boolean {
+    if (this.configService.get<string>('NODE_ENV') === 'production') {
+      this.logger.error(
+        `No se pudo enviar "${contexto}" a [${destinatario}]: RESEND_API_KEY no configurada en producción.`,
+      );
+      throw new ServiceUnavailableException(
+        'El servicio de correo electrónico no está configurado en producción.',
+      );
+    }
+    this.logger.log('----------------------------------------------------');
+    this.logger.log(`[SIMULACIÓN RESEND] ${contexto} a: ${destinatario}`);
+    for (const detalle of detalles) {
+      this.logger.log(`[SIMULACIÓN RESEND] ${detalle}`);
+    }
+    this.logger.log('----------------------------------------------------');
+    return true;
   }
 
   async sendPasswordResetEmail(
@@ -120,13 +146,10 @@ export class MailService {
         return false;
       }
     } else {
-      // Modo simulación de desarrollo
-      this.logger.log('----------------------------------------------------');
-      this.logger.log(`[SIMULACIÓN RESEND] Envío a: ${email}`);
-      this.logger.log(`[SIMULACIÓN RESEND] Enlace de reseteo: ${resetUrl}`);
-      this.logger.log(`[SIMULACIÓN RESEND] Token temporal: ${resetToken}`);
-      this.logger.log('----------------------------------------------------');
-      return true;
+      return this.manejarModoSinResend('Reseteo de contraseña', email, [
+        `Enlace de reseteo: ${resetUrl}`,
+        `Token temporal: ${resetToken}`,
+      ]);
     }
   }
 
@@ -221,12 +244,10 @@ export class MailService {
       }
     }
 
-    this.logger.log('----------------------------------------------------');
-    this.logger.log(`[SIMULACIÓN RESEND] Bienvenida Catovoluntario a: ${datos.email}`);
-    this.logger.log(`[SIMULACIÓN RESEND] Enlace de ingreso: ${loginUrl}`);
-    this.logger.log(`[SIMULACIÓN RESEND] Contraseña temporal generada (requiere cambio al primer ingreso)`);
-    this.logger.log('----------------------------------------------------');
-    return true;
+    return this.manejarModoSinResend('Bienvenida Catovoluntario', datos.email, [
+      `Enlace de ingreso: ${loginUrl}`,
+      'Contraseña temporal generada (requiere cambio al primer ingreso)',
+    ]);
   }
 
   async sendBienvenidaEncargadoExternoEmail(datos: {
@@ -321,11 +342,9 @@ export class MailService {
       }
     }
 
-    this.logger.log('----------------------------------------------------');
-    this.logger.log(`[SIMULACIÓN RESEND] Bienvenida Encargado Externo a: ${datos.email}`);
-    this.logger.log(`[SIMULACIÓN RESEND] Proyecto: ${datos.proyectoNombre}`);
-    this.logger.log(`[SIMULACIÓN RESEND] Enlace de ingreso: ${loginUrl}`);
-    this.logger.log('----------------------------------------------------');
-    return true;
+    return this.manejarModoSinResend('Bienvenida Encargado Externo', datos.email, [
+      `Proyecto: ${datos.proyectoNombre}`,
+      `Enlace de ingreso: ${loginUrl}`,
+    ]);
   }
 }

@@ -582,7 +582,7 @@ export class AsistenciaService {
       const conciliacion = await manager.save(
         manager.create(ConciliacionMensualEntity, {
           proyectoId: dto.proyectoId,
-          semestre: asignacionesProyecto[0]?.semestre ?? '2/2026',
+          semestre: asignacionesProyecto[0]?.semestre ?? (await this.semestreVigente()),
           mes: dto.mes,
           anio: dto.anio,
           reporteFirmasSupervisorUrl: reporteUrl,
@@ -824,7 +824,21 @@ export class AsistenciaService {
       where: {},
       order: { createdAt: 'DESC' },
     });
-    return ultima?.semestre ?? '2/2026';
+    if (ultima?.semestre) {
+      return ultima.semestre;
+    }
+    if (typeof this.asignaciones.manager?.query === 'function') {
+      const rows: { codigo?: string }[] =
+        await this.asignaciones.manager.query(
+          'SELECT codigo FROM semestres WHERE activo = TRUE ORDER BY fecha_inicio DESC LIMIT 1',
+        );
+      if (rows?.[0]?.codigo) {
+        return rows[0].codigo;
+      }
+    }
+    throw new BadRequestException(
+      'No existe una gestión activa configurada en el sistema.',
+    );
   }
 
   redondear(n: number): number {

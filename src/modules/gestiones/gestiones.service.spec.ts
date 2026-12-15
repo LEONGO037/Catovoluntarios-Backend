@@ -125,4 +125,15 @@ describe('GestionesService - candado de ubicación y opciones', () => {
     const estado = await service.obtenerConvocatoriaActual();
     expect(estado.abierta).toBe(false);
   });
+
+  it('obtenerOpciones retorna estado vacío con activa: null cuando no hay gestiones registradas', async () => {
+    semestres.length = 0;
+    const opciones = await service.obtenerOpciones();
+    expect(opciones).toEqual({
+      opciones: [],
+      activa: null,
+      ubicacionFinalizada: false,
+      ubicacionFinalizadaPorCodigo: {},
+    });
+  });
 });
