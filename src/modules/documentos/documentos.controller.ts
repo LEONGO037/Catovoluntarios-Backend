@@ -19,6 +19,7 @@ import {
   Header,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { readFile } from 'node:fs/promises';
 import { DocumentosService } from './documentos.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -111,6 +112,17 @@ export class DocumentosController {
   @Get('modelo-carta-menores')
   async obtenerModeloCartaMenores() {
     return this.documentosService.obtenerModeloCartaMenores();
+  }
+
+  @Public()
+  @Get('plantillas/:tipo')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async descargarPlantilla(@Param('tipo') tipo: string, @Query('semestre') semestre?: string) {
+    const plantilla = await this.documentosService.obtenerPlantilla(tipo, semestre);
+    return new StreamableFile(await readFile(plantilla.archivo), {
+      type: plantilla.mime,
+      disposition: `attachment; filename="${plantilla.nombre}"`,
+    });
   }
 
   @Get('bandeja-validacion')

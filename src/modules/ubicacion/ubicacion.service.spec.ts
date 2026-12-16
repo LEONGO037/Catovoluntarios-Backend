@@ -25,6 +25,9 @@ import {
   TipoNotificacionMovimiento,
 } from './entities/notificacion-movimiento.entity';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
+import { DocumentoVoluntarioEntity } from '../documentos/entities/documento-voluntario.entity';
+import { SesionInduccionEntity } from '../documentos/entities/sesion-induccion.entity';
+import { AsistenciaInduccionEntity } from '../documentos/entities/asistencia-induccion.entity';
 import { AsignarUbicacionDto } from './dto/asignar-ubicacion.dto';
 import { ReasignarUbicacionDto } from './dto/reasignar-ubicacion.dto';
 
@@ -44,6 +47,8 @@ interface MockRepo {
 
 interface MockManager {
   findOne: jest.Mock;
+  findOneBy?: jest.Mock;
+  find?: jest.Mock;
   count: jest.Mock;
   create: jest.Mock;
   save: jest.Mock;
@@ -52,6 +57,7 @@ interface MockManager {
 }
 
 interface MockDataSource {
+  manager: { find: jest.Mock };
   query: jest.Mock;
   transaction: jest.Mock;
 }
@@ -65,6 +71,15 @@ describe('UbicacionService', () => {
   let gestionesService: { estaUbicacionFinalizada: jest.Mock };
   let dataSource: MockDataSource;
   let notificacionesGuardadas: NotificacionGuardadaMock[];
+
+  function requisitosGuardados(userId: number) {
+    return (entity: unknown) => {
+      if (entity === DocumentoVoluntarioEntity) return [{ userId, semestre: '2/2026', vigenciaInicio: '2000-01-01', vigenciaFin: '2099-12-31' }];
+      if (entity === SesionInduccionEntity) return [{ id: 1, semestre: '2/2026', proyectoId: 1 }];
+      if (entity === AsistenciaInduccionEntity) return [{ userId, sesionInduccionId: 1 }];
+      return [];
+    };
+  }
 
   const mockCandidatosRows = [
     {
@@ -407,10 +422,13 @@ describe('UbicacionService', () => {
 
     dataSource = {
       query: queryMock,
+      manager: { find: jest.fn().mockResolvedValue([]) },
       transaction: jest.fn(
         async (cb: (manager: MockManager) => Promise<unknown>) => {
           const manager: MockManager = {
             query: queryMock,
+            find: dataSource.manager.find,
+            findOneBy: jest.fn().mockResolvedValue({ ...mockAsignacion }),
             findOne: jest.fn(
               (
                 entityClass: unknown,
@@ -588,6 +606,7 @@ describe('UbicacionService', () => {
         },
       ]);
 
+      dataSource.manager.find.mockImplementation(requisitosGuardados(102));
       const balance = await service.getBalanceDemografico(1);
 
       expect(balance.id_proyecto).toBe(1);
@@ -689,7 +708,7 @@ describe('UbicacionService', () => {
   });
 
   describe('P-14 & Regla de Habilitacion de Campo', () => {
-    it('mantiene habilitado_campo en FALSE si no cumple poliza validada e induccion completada', async () => {
+    it('deja asignar sin requisitos e ignora los indicadores enviados por el cliente', async () => {
       const dto: AsignarUbicacionDto = {
         id_usuario: 999,
         id_proyecto: 1,
@@ -697,22 +716,23 @@ describe('UbicacionService', () => {
         condicion: CondicionVoluntario.NUEVO,
         horario_comprometido: 'Miercoles 14:00 - 18:00',
         poliza_validada: true,
-        induccion_completada: false,
+        induccion_completada: true,
       };
 
       const res = await service.asignarUbicacion(dto);
       expect(res.habilitado_campo).toBe(false);
+      expect(res.poliza_validada).toBe(false);
+      expect(res.induccion_completada).toBe(false);
     });
 
-    it('establece habilitado_campo en TRUE solo cuando poliza_validada e induccion_completada son TRUE', async () => {
+    it('habilita a partir de la póliza aprobada y la asistencia guardada', async () => {
+      dataSource.manager.find.mockImplementation(requisitosGuardados(999));
       const dto: AsignarUbicacionDto = {
         id_usuario: 999,
         id_proyecto: 1,
         semestre: '2/2026',
         condicion: CondicionVoluntario.NUEVO,
         horario_comprometido: 'Viernes 09:00 - 13:00',
-        poliza_validada: true,
-        induccion_completada: true,
       };
 
       const res = await service.asignarUbicacion(dto);
@@ -723,6 +743,7 @@ describe('UbicacionService', () => {
       dataSource.transaction = jest.fn(
         async (cb: (manager: MockManager) => Promise<unknown>) => {
           const manager: MockManager = {
+            query: jest.fn(),
             findOne: jest.fn((entityClass: unknown) => {
               if (entityClass === ProyectoReceptorEntity) {
                 return Promise.resolve(mockProyectoOrigen);
@@ -833,6 +854,8 @@ describe('UbicacionService', () => {
       dataSource.transaction = jest.fn(
         async (cb: (manager: MockManager) => Promise<unknown>) => {
           const manager: MockManager = {
+            query: jest.fn(),
+            findOneBy: jest.fn().mockResolvedValue({ ...mockAsignacion }),
             findOne: jest.fn((entityClass: unknown) => {
               if (entityClass === AsignacionUbicacionEntity) {
                 return Promise.resolve(mockAsignacion);
@@ -908,6 +931,9 @@ describe('UbicacionService', () => {
       dataSource.transaction = jest.fn(
         async (cb: (manager: MockManager) => Promise<unknown>) => {
           const manager: MockManager = {
+            query: jest.fn(),
+            find: dataSource.manager.find,
+            findOneBy: jest.fn().mockResolvedValue({ ...asignacionAntigua }),
             findOne: jest.fn((entityClass: unknown) => {
               if (entityClass === AsignacionUbicacionEntity) {
                 return Promise.resolve({ ...asignacionAntigua });

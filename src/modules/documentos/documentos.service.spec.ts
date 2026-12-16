@@ -17,11 +17,13 @@ describe('DocumentosService - revisión documental', () => {
   const semestre = '2/2026';
   const documentos = new Map<number, DocumentoVoluntarioEntity>();
   const repo = {
+    findOne: jest.fn(async () => documentos.get(18)),
     findOneBy: jest.fn(async ({ id, semestre: gestion }: { id: number; semestre: string }) => {
       const documento = documentos.get(id);
       return documento?.semestre === gestion ? documento : null;
     }),
     save: jest.fn(),
+    create: jest.fn((data: Partial<DocumentoVoluntarioEntity>) => Object.assign(new DocumentoVoluntarioEntity(), data)),
   };
   const manager = {
     query: jest.fn(),
@@ -29,6 +31,10 @@ describe('DocumentosService - revisión documental', () => {
   };
   const transaction = jest.fn((callback: (m: typeof manager) => unknown) => callback(manager));
   const notificaciones = { documentoValidado: jest.fn() };
+  const storage = {
+    uploadFile: jest.fn(async () => ({ url: 'renovacion.pdf', nombreArchivo: 'renovacion.pdf' })),
+    eliminarDocumento: jest.fn(),
+  };
   const servicio = new DocumentosService(
     repo as unknown as Repository<DocumentoVoluntarioEntity>,
     {} as Repository<SesionInduccionEntity>,
@@ -36,7 +42,7 @@ describe('DocumentosService - revisión documental', () => {
     {} as Repository<AsignacionUbicacionEntity>,
     {} as Repository<ProyectoReceptorEntity>,
     {} as Repository<UserEntity>,
-    {} as StorageService,
+    storage as unknown as StorageService,
     notificaciones as unknown as NotificacionesService,
     { transaction } as unknown as DataSource,
   );
@@ -95,6 +101,27 @@ describe('DocumentosService - revisión documental', () => {
     }, semestre)).rejects.toBeInstanceOf(ConflictException);
     expect(repo.save).not.toHaveBeenCalled();
     expect(notificaciones.documentoValidado).not.toHaveBeenCalled();
+  });
+
+  it('exige una vigencia completa para aprobar la póliza', async () => {
+    await expect(servicio.validarDocumento(18, 1, { estado: EstadoDocumento.APROBADO }, semestre))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  it('carga la renovación como otro documento y conserva el respaldo aprobado', async () => {
+    const anterior = documentos.get(18)!;
+    anterior.estado = EstadoDocumento.APROBADO;
+    anterior.archivoUrl = 'poliza-anterior.pdf';
+    repo.save.mockImplementationOnce(async (d: DocumentoVoluntarioEntity) => ({ ...d, id: 19 }));
+
+    await expect(servicio.subirDocumento(42, {
+      tipoDocumento: TipoDocumento.POLIZA_ACCIDENTES_APC7083,
+      vigenciaInicio: '2026-11-01', vigenciaFin: '2027-10-31',
+    }, { size: 10 } as Express.Multer.File, semestre)).resolves.toMatchObject({ id: 19, estado: EstadoDocumento.PENDIENTE });
+
+    expect(anterior).toMatchObject({ estado: EstadoDocumento.APROBADO, archivoUrl: 'poliza-anterior.pdf' });
+    expect(storage.eliminarDocumento).not.toHaveBeenCalled();
   });
 });
 
@@ -286,24 +313,24 @@ describe('DocumentosService - Catolíder e Inducción multi-sesión', () => {
   };
 
   const userRepo = {
-    findOneBy: jest.fn(async ({ id }: { id: number }) => (id === 10 ? { id: 10, proyectoReceptorAsignadoId: 100 } : null)),
+    findOneBy: jest.fn(async ({ id }: { id: number }) => (id === 10 ? {
+      id: 10, nombres: 'Carlos', primerApellido: 'López', segundoApellido: 'Rojas', proyectoReceptorAsignadoId: 100,
+    } : null)),
     findBy: jest.fn(async () => [voluntarioPropio]),
-  };
-
-  const queryBuilder = {
-    update: jest.fn().mockReturnThis(),
-    set: jest.fn((payload: { induccionCompletada?: boolean }) => {
-      if (payload.induccionCompletada !== undefined) habilitadoUpdateVal = payload.induccionCompletada;
-      return queryBuilder;
-    }),
-    where: jest.fn().mockReturnThis(),
-    setParameter: jest.fn().mockReturnThis(),
-    execute: jest.fn(async () => ({})),
   };
 
   const manager = {
     query: jest.fn(),
-    createQueryBuilder: jest.fn(() => queryBuilder),
+    findOneBy: jest.fn(async (_entity: unknown, { idUsuario }: { idUsuario: number }) =>
+      asignaciones.find((a) => a.idUsuario === idUsuario) ?? null),
+    find: jest.fn(async (entity: unknown) => {
+      if (entity === SesionInduccionEntity) return sesiones;
+      if (entity === AsistenciaInduccionEntity) return asistencias.filter((a) => a.asistio);
+      return [];
+    }),
+    update: jest.fn((_entity: unknown, _id: number, payload: { induccionCompletada: boolean }) => {
+      habilitadoUpdateVal = payload.induccionCompletada;
+    }),
     getRepository: jest.fn((entity: unknown) => {
       if (entity === DocumentoVoluntarioEntity) return docRepo;
       if (entity === SesionInduccionEntity) return sesionRepo;
@@ -313,6 +340,7 @@ describe('DocumentosService - Catolíder e Inducción multi-sesión', () => {
   };
 
   const dataSource = {
+    manager,
     query: jest.fn(async () => [{ nombre: semestre, activo: true }]),
     getRepository: jest.fn(() => ({ find: jest.fn(async () => []) })),
     transaction: jest.fn((cb: (m: typeof manager) => unknown) => cb(manager)),
@@ -391,11 +419,11 @@ describe('DocumentosService - Catolíder e Inducción multi-sesión', () => {
   it('permite al Catolíder crear sesiones generales o de su proyecto, pero bloquea proyectos ajenos', async () => {
     await expect(
       servicio.crearSesionInduccion(
-        { titulo: 'Capacitación extra', fechaHora: '2026-11-20T18:00:00Z', proyectoId: 100 },
+        { titulo: 'Capacitación extra', fechaHora: '2026-11-20T18:00:00Z', proyectoId: 100, facilitador: 'Otro nombre' },
         catolider,
         semestre,
       ),
-    ).resolves.toMatchObject({ titulo: 'Capacitación extra' });
+    ).resolves.toMatchObject({ titulo: 'Capacitación extra', facilitador: 'Carlos López Rojas' });
 
     await expect(
       servicio.crearSesionInduccion(

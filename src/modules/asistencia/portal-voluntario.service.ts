@@ -5,6 +5,7 @@ import { In, Repository } from 'typeorm';
 import { RequestUser } from '../../common/decorators/get-user.decorator';
 import { AsignacionUbicacionEntity } from '../ubicacion/entities/asignacion-ubicacion.entity';
 import { UserEntity } from '../users/entities/user.entity';
+import { consultarHabilitacion } from '../documentos/habilitacion-campo';
 import {
   DocumentoVoluntarioEntity,
   TipoDocumento,
@@ -115,7 +116,7 @@ export class PortalVoluntarioService {
     });
 
     const proyecto = asignacion?.proyecto ?? null;
-    const [titular, aprendiz] = await Promise.all([
+    const [titular, aprendiz, habilitaciones] = await Promise.all([
       proyecto?.catolider_titular_id
         ? this.usuarios.findOne({
             where: { id: proyecto.catolider_titular_id },
@@ -126,7 +127,9 @@ export class PortalVoluntarioService {
             where: { id: proyecto.catolider_aprendiz_id },
           })
         : null,
+      consultarHabilitacion(this.asignaciones.manager, asignacion ? [asignacion] : []),
     ]);
+    const requisitos = asignacion && habilitaciones.get(asignacion);
 
     return {
       voluntario: {
@@ -147,9 +150,10 @@ export class PortalVoluntarioService {
             semestre: asignacion.semestre,
             condicion: asignacion.condicion,
             horario: asignacion.horario_comprometido,
-            polizaValidada: asignacion.polizaValidada,
-            induccionCompletada: asignacion.induccionCompletada,
-            habilitadoCampo: asignacion.habilitadoCampo,
+            polizaValidada: requisitos?.polizaValidada ?? false,
+            induccionCompletada: requisitos?.induccionCompletada ?? false,
+            habilitadoCampo: requisitos?.habilitadoCampo ?? false,
+            vigenciasPolizaAprobada: requisitos?.vigencias ?? [],
           }
         : null,
       proyecto: proyecto

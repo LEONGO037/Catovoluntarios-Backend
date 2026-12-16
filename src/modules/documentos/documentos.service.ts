@@ -22,6 +22,9 @@ import { ValidarDocumentoDto } from './dtos/validar-documento.dto';
 import { AsistenciaInduccionEntity, EstadoInduccion } from './entities/asistencia-induccion.entity';
 import { DocumentoVoluntarioEntity, EstadoDocumento, TipoDocumento } from './entities/documento-voluntario.entity';
 import { SesionInduccionEntity } from './entities/sesion-induccion.entity';
+import { bloquearExpediente, consultarHabilitacion, tieneVigenciaCompleta } from './habilitacion-campo';
+import { buscarPlantilla, tiposPlantilla } from './plantillas-documentales';
+import type { TipoPlantilla } from './plantillas-documentales';
 
 export interface UsuarioDocumentos {
   id: number;
@@ -74,13 +77,6 @@ export class DocumentosService {
     return semestre;
   }
 
-  private async bloquearExpediente(manager: EntityManager, userId: number, semestre: string) {
-    await manager.query(
-      "SELECT pg_advisory_xact_lock($1::integer, hashtext('documentos:' || $2))",
-      [userId, semestre],
-    );
-  }
-
   private async buscarAsignaciones(semestre: string, userIds?: number[]) {
     if (userIds && !userIds.length) return [];
     return this.asignacionRepo.find({
@@ -126,10 +122,12 @@ export class DocumentosService {
     docs: DocumentoVoluntarioEntity[],
     asignacion?: AsignacionUbicacionEntity,
     edad?: number,
+    requisitos?: { polizaValidada: boolean; induccionCompletada: boolean; habilitadoCampo: boolean },
   ) {
-    const observados = docs.some((doc) => doc.estado === EstadoDocumento.OBSERVADO);
-    const rechazados = docs.some((doc) => doc.estado === EstadoDocumento.RECHAZADO);
-    const aprobados = docs.length > 0 && docs.every((doc) => doc.estado === EstadoDocumento.APROBADO);
+    const vigentes = [...new Map(docs.slice().reverse().map((doc) => [doc.tipoDocumento, doc])).values()];
+    const observados = vigentes.some((doc) => doc.estado === EstadoDocumento.OBSERVADO);
+    const rechazados = vigentes.some((doc) => doc.estado === EstadoDocumento.RECHAZADO);
+    const aprobados = vigentes.length > 0 && vigentes.every((doc) => doc.estado === EstadoDocumento.APROBADO);
     return {
       id: usuario.id,
       userId: usuario.id,
@@ -145,9 +143,9 @@ export class DocumentosService {
       nombreCompleto: `${usuario.nombres} ${usuario.primerApellido} ${usuario.segundoApellido ?? ''}`.trim(),
       carrera: usuario.carrera,
       proyectoAsignado: asignacion?.proyecto?.nombreProyecto ?? 'Sin asignar',
-      polizaValidada: asignacion?.polizaValidada ?? false,
-      induccionCompletada: asignacion?.induccionCompletada ?? false,
-      habilitadoCampo: asignacion?.habilitadoCampo ?? false,
+      polizaValidada: requisitos?.polizaValidada ?? false,
+      induccionCompletada: requisitos?.induccionCompletada ?? false,
+      habilitadoCampo: requisitos?.habilitadoCampo ?? false,
       estadoGeneral: rechazados ? EstadoDocumento.RECHAZADO : observados ? EstadoDocumento.OBSERVADO
         : aprobados ? EstadoDocumento.APROBADO : EstadoDocumento.PENDIENTE,
       documentos: docs.map((doc) => this.documentoParaVista(doc)),
@@ -163,26 +161,36 @@ export class DocumentosService {
       this.edadesPorUsuario(semestre, [userId]),
     ]);
     if (!usuario) throw new NotFoundException('Usuario no encontrado.');
-    return this.expediente(usuario, documentos, asignaciones[0], edades.get(userId));
+    const requisitos = await consultarHabilitacion(this.dataSource.manager, asignaciones);
+    const plantillas = tiposPlantilla.flatMap((tipo) => {
+      const plantilla = buscarPlantilla(tipo, semestre);
+      return plantilla ? [{ tipo, nombre: plantilla.nombre, ejemplo: plantilla.ejemplo }] : [];
+    });
+    return { ...this.expediente(usuario, documentos, asignaciones[0], edades.get(userId), requisitos.get(asignaciones[0])), plantillas };
   }
 
   async subirDocumento(userId: number, dto: UploadDocumentoDto, file: Express.Multer.File, seleccion?: string) {
     const semestre = await this.gestion(seleccion);
     if (!file?.size) throw new BadRequestException('Adjunta un archivo para cargar el documento.');
+    const esPoliza = dto.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083;
+    if (esPoliza && !tieneVigenciaCompleta(dto)) {
+      throw new BadRequestException('Indica las dos fechas de vigencia de la póliza. El fin debe ser igual o posterior al inicio.');
+    }
     const carga = await this.storageService.uploadFile(file, `documentos/usuario_${userId}`, true);
     let anterior: string | undefined;
     let documento: DocumentoVoluntarioEntity;
 
     try {
       documento = await this.dataSource.transaction(async (manager) => {
-        await this.bloquearExpediente(manager, userId, semestre);
+        await bloquearExpediente(manager, userId, semestre);
         const repo = manager.getRepository(DocumentoVoluntarioEntity);
         const existente = await repo.findOne({
           where: { userId, semestre, tipoDocumento: dto.tipoDocumento },
           order: { id: 'DESC' },
         });
-        anterior = existente?.archivoUrl;
-        const doc = existente ?? repo.create({ userId, semestre, tipoDocumento: dto.tipoDocumento });
+        const reemplazable = esPoliza && existente?.estado === EstadoDocumento.APROBADO ? null : existente;
+        anterior = reemplazable?.archivoUrl;
+        const doc = reemplazable ?? repo.create({ userId, semestre, tipoDocumento: dto.tipoDocumento });
         doc.archivoUrl = carga.url;
         doc.nombreArchivoOriginal = dto.nombreArchivoOriginal?.trim() || carga.nombreArchivo.slice(0, 255);
         doc.numeroPoliza = dto.numeroPoliza ?? null;
@@ -196,11 +204,7 @@ export class DocumentosService {
         doc.fechaValidacion = null;
         doc.validadoPor = null;
         doc.enviadoRevisionEn = null;
-        const guardado = await repo.save(doc);
-        if (existente && doc.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083) {
-          await this.actualizarHabilitacion(manager, userId, semestre, 'polizaValidada', false);
-        }
-        return guardado;
+        return repo.save(doc);
       });
     } catch (error) {
       await this.storageService.eliminarDocumento(carga.url, userId);
@@ -214,7 +218,7 @@ export class DocumentosService {
   async enviarRevision(userId: number, documentoIds: number[], seleccion?: string) {
     const semestre = await this.gestion(seleccion);
     return this.dataSource.transaction(async (manager) => {
-      await this.bloquearExpediente(manager, userId, semestre);
+      await bloquearExpediente(manager, userId, semestre);
       const repo = manager.getRepository(DocumentoVoluntarioEntity);
       const documentos = await repo.findBy({ id: In(documentoIds), userId, semestre });
       if (documentos.length !== documentoIds.length) {
@@ -268,14 +272,14 @@ export class DocumentosService {
     this.comprobarAccesoPropietarioOAdmin(encontrado, user);
 
     const doc = await this.dataSource.transaction(async (manager) => {
-      await this.bloquearExpediente(manager, encontrado.userId, semestre);
+      await bloquearExpediente(manager, encontrado.userId, semestre);
       const repo = manager.getRepository(DocumentoVoluntarioEntity);
       const vigente = await repo.findOneBy({ id, semestre });
       if (!vigente) throw new NotFoundException('Documento no encontrado en esta gestión.');
-      await repo.delete(id);
-      if (vigente.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083) {
-        await this.actualizarHabilitacion(manager, vigente.userId, semestre, 'polizaValidada', false);
+      if (vigente.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083 && vigente.estado === EstadoDocumento.APROBADO) {
+        throw new ConflictException('La póliza aprobada se conserva como respaldo de las horas registradas. Puedes cargar una renovación.');
       }
+      await repo.delete(id);
       return vigente;
     });
 
@@ -303,21 +307,22 @@ export class DocumentosService {
       agrupados.set(doc.userId, grupo);
     }
     const userIds = [...agrupados.keys()];
-    const [usuarios, edades] = await Promise.all([
+    const [usuarios, edades, requisitos] = await Promise.all([
       userIds.length ? this.userRepo.findBy({ id: In(userIds) }) : Promise.resolve([] as UserEntity[]),
       this.edadesPorUsuario(semestre, userIds),
+      consultarHabilitacion(this.dataSource.manager, asignaciones),
     ]);
     const asignacionPorUsuario = new Map(asignaciones.slice().reverse().map((a) => [a.idUsuario, a]));
     const voluntarios = usuarios.map((u) => this.expediente(
       u, agrupados.get(u.id) ?? [], asignacionPorUsuario.get(u.id), edades.get(u.id),
+      requisitos.get(asignacionPorUsuario.get(u.id)!),
     ));
     return {
       kpis: {
         pendientesRevision: voluntarios.filter((v) => v.documentos.some((d) => d.estado === EstadoDocumento.PENDIENTE)).length,
         observados: voluntarios.filter((v) => v.documentos.some((d) =>
           d.estado === EstadoDocumento.OBSERVADO || d.estado === EstadoDocumento.RECHAZADO)).length,
-        habilitadosEsteSemestre: asignacionPorUsuario.size
-          ? [...asignacionPorUsuario.values()].filter((a) => a.habilitadoCampo).length : 0,
+        habilitadosEsteSemestre: [...asignacionPorUsuario.values()].filter((a) => requisitos.get(a)?.habilitadoCampo).length,
         polizasProximasVencer: voluntarios.filter((v) => v.documentos.some((d) => {
           if (d.tipoDocumento !== TipoDocumento.POLIZA_ACCIDENTES_APC7083 || !d.vigenciaFin) return false;
           const plazo = new Date(d.vigenciaFin).getTime() - Date.now();
@@ -350,13 +355,17 @@ export class DocumentosService {
     }
 
     return this.dataSource.transaction(async (manager) => {
-      await this.bloquearExpediente(manager, encontrado.userId, semestre);
+      await bloquearExpediente(manager, encontrado.userId, semestre);
       const repo = manager.getRepository(DocumentoVoluntarioEntity);
       const doc = await repo.findOneBy({ id, semestre });
       if (!doc) throw new NotFoundException('Documento no encontrado en esta gestión.');
       if (!doc.enviadoRevisionEn) throw new ConflictException('El documento aún no se ha enviado a revisión.');
       if (dto.enviadoRevisionEn && Date.parse(dto.enviadoRevisionEn) !== doc.enviadoRevisionEn.getTime()) {
         throw new ConflictException('Se envió una versión nueva de este documento. Actualiza la bandeja antes de revisarlo.');
+      }
+      const esPoliza = doc.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083;
+      if (esPoliza && dto.estado === EstadoDocumento.APROBADO && !tieneVigenciaCompleta(doc)) {
+        throw new BadRequestException('La póliza necesita un intervalo de vigencia válido antes de aprobarse.');
       }
       if (doc.estado === dto.estado && doc.observacionesValidacion === detalle) {
         return this.documentoParaVista(doc);
@@ -366,33 +375,37 @@ export class DocumentosService {
       doc.fechaValidacion = new Date();
       doc.validadoPor = adminId;
       await repo.save(doc);
-      if (doc.tipoDocumento === TipoDocumento.POLIZA_ACCIDENTES_APC7083) {
-        await this.actualizarHabilitacion(manager, doc.userId, semestre, 'polizaValidada', doc.estado === EstadoDocumento.APROBADO);
+      if (esPoliza) {
+        await this.sincronizarHabilitacion(manager, doc.userId, semestre);
       }
       await this.notificaciones.documentoValidado(manager, doc);
       return this.documentoParaVista(doc);
     });
   }
 
-  private async actualizarHabilitacion(
-    manager: EntityManager,
-    userId: number,
-    semestre: string,
-    campo: 'polizaValidada' | 'induccionCompletada',
-    valor: boolean,
-  ) {
-    const complemento = campo === 'polizaValidada' ? 'induccion_completada' : 'poliza_validada';
-    await manager.createQueryBuilder().update(AsignacionUbicacionEntity)
-      .set({ [campo]: valor, habilitadoCampo: () => `CASE WHEN :valor THEN ${complemento} ELSE false END` })
-      .where({ idUsuario: userId, semestre, activo: true, estado: EstadoAsignacion.ACTIVO })
-      .setParameter('valor', valor)
-      .execute();
+  private async sincronizarHabilitacion(manager: EntityManager, userId: number, semestre: string) {
+    const asignacion = await manager.findOneBy(AsignacionUbicacionEntity, { idUsuario: userId, semestre, activo: true, estado: EstadoAsignacion.ACTIVO });
+    if (!asignacion) return false;
+    const { polizaValidada, induccionCompletada, habilitadoCampo } = (await consultarHabilitacion(manager, [asignacion])).get(asignacion)!;
+    await manager.update(AsignacionUbicacionEntity, asignacion.id, { polizaValidada, induccionCompletada, habilitadoCampo });
+    return induccionCompletada;
   }
 
-  obtenerModeloCartaMenores() {
+  async obtenerPlantilla(tipo: string, seleccion?: string) {
+    if (!tiposPlantilla.includes(tipo as TipoPlantilla)) throw new NotFoundException('Tipo de plantilla desconocido.');
+    const semestre = tipo === 'autorizacion-menores' ? '' : await this.gestion(seleccion);
+    const plantilla = buscarPlantilla(tipo as TipoPlantilla, semestre);
+    if (!plantilla) throw new NotFoundException('No hay una plantilla disponible para esta gestión.');
+    return plantilla;
+  }
+
+  async obtenerModeloCartaMenores() {
+    const plantilla = buscarPlantilla('autorizacion-menores', '');
+    if (!plantilla) throw new NotFoundException('No hay un modelo de autorización disponible.');
     return {
-      nombre: 'Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
-      url: '/docs/plantillas/Modelo_Oficial_Autorizacion_Padres_Pastoral_UCB.pdf',
+      nombre: plantilla.nombre,
+      url: '/api/documentos/plantillas/autorizacion-menores',
+      ejemplo: plantilla.ejemplo,
       instrucciones: 'Completar los datos del padre, madre o tutor legal y del voluntario menor. Adjuntar la autorización firmada y una copia del CI del tutor.',
     };
   }
@@ -494,9 +507,12 @@ export class DocumentosService {
     }
     const titulo = dto.titulo.trim();
     if (!titulo) throw new BadRequestException('Indica el título de la sesión.');
+    const creador = await this.userRepo.findOneBy({ id: user.id });
+    if (!creador) throw new NotFoundException('Usuario no encontrado.');
     const guardada = await this.sesionRepo.save(this.sesionRepo.create({
       ...dto,
       titulo,
+      facilitador: [creador.nombres, creador.primerApellido, creador.segundoApellido].filter(Boolean).join(' ').slice(0, 150),
       fechaHora: new Date(dto.fechaHora),
       modalidad: dto.modalidad ?? 'PRESENCIAL',
       semestre,
@@ -538,9 +554,8 @@ export class DocumentosService {
     if (dto.fechaHora !== undefined) sesion.fechaHora = new Date(dto.fechaHora);
     if (dto.modalidad !== undefined) sesion.modalidad = dto.modalidad;
     if (dto.lugarEnlace !== undefined) sesion.lugarEnlace = dto.lugarEnlace?.trim() || undefined;
-    if (dto.facilitador !== undefined) sesion.facilitador = dto.facilitador?.trim() || undefined;
     if (dto.proyectoId !== undefined) {
-      sesion.proyectoId = dto.proyectoId ?? undefined;
+      sesion.proyectoId = dto.proyectoId;
       sesion.proyecto = undefined;
     }
 
@@ -566,6 +581,7 @@ export class DocumentosService {
     }) : [];
     const asistenciaPorSesion = new Map(asistencias.map((a) => [`${a.userId}:${a.sesionInduccionId}`, a]));
     const vistas = [...new Map(asignaciones.slice().reverse().map((a) => [a.idUsuario, a])).values()];
+    const requisitos = await consultarHabilitacion(this.dataSource.manager, vistas);
     const participantes = vistas.flatMap((a) => {
       const usuario = a.usuario;
       if (!usuario) return [];
@@ -612,14 +628,14 @@ export class DocumentosService {
         rol: usuario.rol,
         proyectoId: a.idProyecto,
         proyectoAsignado: a.proyecto.nombreProyecto,
-        documentosHabilitados: a.polizaValidada,
+        documentosHabilitados: requisitos.get(a)?.polizaValidada ?? false,
         asistio: totalSesiones > 0 && sesionesAsistidas === totalSesiones,
         fechaCharla: registro?.fechaCharla ?? null,
         recorridoSitio: registro?.recorridoSitio && /^\d{4}-\d{2}-\d{2}$/.test(registro.recorridoSitio)
           ? registro.recorridoSitio : null,
         estadoInduccion,
         observaciones,
-        habilitadoCampo: a.habilitadoCampo,
+        habilitadoCampo: requisitos.get(a)?.habilitadoCampo ?? false,
         totalSesiones,
         sesionesAsistidas,
         sesiones: sesionesDetalle,
@@ -636,29 +652,6 @@ export class DocumentosService {
       },
       participantes,
     };
-  }
-
-  private async sincronizarHabilitacionInduccion(
-    manager: EntityManager,
-    userId: number,
-    idProyecto: number,
-    semestre: string,
-  ) {
-    const sesiones = await manager.getRepository(SesionInduccionEntity).find({ where: { semestre } });
-    const aplicables = sesiones.filter((s) => !s.proyectoId || s.proyectoId === idProyecto);
-    if (!aplicables.length) {
-      await this.actualizarHabilitacion(manager, userId, semestre, 'induccionCompletada', false);
-      return false;
-    }
-    const asistencias = await manager.getRepository(AsistenciaInduccionEntity).findBy({
-      userId,
-      sesionInduccionId: In(aplicables.map((s) => s.id)),
-      asistio: true,
-    });
-    const asistidas = new Set(asistencias.map((a) => a.sesionInduccionId));
-    const completa = aplicables.every((s) => asistidas.has(s.id));
-    await this.actualizarHabilitacion(manager, userId, semestre, 'induccionCompletada', completa);
-    return completa;
   }
 
   async registrarAsistenciaInduccion(dto: RegistrarAsistenciaInduccionDto, user: UsuarioDocumentos, seleccion?: string) {
@@ -684,7 +677,7 @@ export class DocumentosService {
       }
 
       return this.dataSource.transaction(async (manager) => {
-        await this.bloquearExpediente(manager, dto.userId!, semestre);
+        await bloquearExpediente(manager, dto.userId!, semestre);
         const repo = manager.getRepository(AsistenciaInduccionEntity);
         const observacion = dto.observaciones !== undefined ? dto.observaciones?.trim() || null : undefined;
         const guardados: AsistenciaInduccionEntity[] = [];
@@ -704,10 +697,9 @@ export class DocumentosService {
           guardados.push(await repo.save(registro));
         }
 
-        const induccionCompletada = await this.sincronizarHabilitacionInduccion(
+        const induccionCompletada = await this.sincronizarHabilitacion(
           manager,
           dto.userId!,
-          asignacion.idProyecto,
           semestre,
         );
         return {
@@ -738,7 +730,7 @@ export class DocumentosService {
     }
 
     return this.dataSource.transaction(async (manager) => {
-      await this.bloquearExpediente(manager, userId, semestre);
+      await bloquearExpediente(manager, userId, semestre);
       const repo = manager.getRepository(AsistenciaInduccionEntity);
       const registro = await repo.findOneBy({ userId, sesionInduccionId: sesionId }) ??
         repo.create({ userId, sesionInduccionId: sesionId });
@@ -756,7 +748,7 @@ export class DocumentosService {
           ? EstadoInduccion.REPROGRAMAR
           : EstadoInduccion.PENDIENTE;
       const guardado = await repo.save(registro);
-      await this.sincronizarHabilitacionInduccion(manager, userId, asignacion.idProyecto, semestre);
+      await this.sincronizarHabilitacion(manager, userId, semestre);
       return guardado;
     });
   }

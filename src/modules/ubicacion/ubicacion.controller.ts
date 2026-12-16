@@ -15,7 +15,6 @@ import { AsignarUbicacionDto } from './dto/asignar-ubicacion.dto';
 import { ReasignarUbicacionDto } from './dto/reasignar-ubicacion.dto';
 import { FilterPostulantesAdmitidosDto } from './dto/filter-postulantes-admitidos.dto';
 import { NotificacionQueryDto } from './dto/notificacion-query.dto';
-import { UpdateEstadoDocumentalDto } from './dto/update-estado-documental.dto';
 import { FilterHistorialReasignacionesDto } from './dto/filter-historial-reasignaciones.dto';
 import { FilterGestionDto } from './dto/filter-gestion.dto';
 import { BajaAbandonoDto } from './dto/baja-abandono.dto';
@@ -185,14 +184,7 @@ export class UbicacionController {
 
   @Patch('asignaciones/:id/estado-documental')
   @Roles(Role.ADMIN_PASTORAL)
-  actualizarEstadoDocumental(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: UpdateEstadoDocumentalDto,
-  ) {
-    return this.ubicacionService.actualizarEstadoDocumental(
-      id,
-      dto.poliza_validada,
-      dto.induccion_completada,
-    );
+  actualizarEstadoDocumental(@Param('id', ParseIntPipe) id: number) {
+    return this.ubicacionService.actualizarEstadoDocumental(id);
   }
 }

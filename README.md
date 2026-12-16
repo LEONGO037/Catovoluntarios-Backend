@@ -57,6 +57,15 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Plantillas documentales y renovación de pólizas
+
+El backend incluye las descargas que ofrece «Mis documentos». Para publicarlas, añade los archivos en `src/modules/documentos/plantillas/` y vuelve a compilar el backend.
+
+- `compromiso-AAAA.docx` se ofrece durante todo el año indicado. Si existe `compromiso-AAAA-1.docx` o `compromiso-AAAA-2.docx`, se usa ese archivo para el semestre específico.
+- `autorizacion-menores.pdf` sustituye al archivo de ejemplo cuando Pastoral entregue la versión oficial.
+
+En una base existente, ejecuta `npm run migration:run` antes de desplegar el backend para que las renovaciones puedan conservar las pólizas ya aprobadas.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

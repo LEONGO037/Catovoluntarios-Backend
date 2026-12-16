@@ -3,7 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
 import { PostulacionEntity } from '../postulaciones/entities/postulacion.entity';
-import { AsignacionUbicacionEntity } from '../ubicacion/entities/asignacion-ubicacion.entity';
+import { AsignacionUbicacionEntity, EstadoAsignacion } from '../ubicacion/entities/asignacion-ubicacion.entity';
+import { consultarHabilitacion } from '../documentos/habilitacion-campo';
 import { RegistroAsistenciaEntity } from '../asistencia/entities/registro-asistencia.entity';
 import { ReporteSemaforoEntity } from '../semaforos/entities/reporte-semaforo.entity';
 
@@ -28,15 +29,13 @@ export class DashboardService {
       where: { semestre },
     });
 
-    // 2. Voluntarios activos en campo reales
-    const countActivos = await this.asignacionesRepo.count({
-      where: { semestre, habilitadoCampo: true, activo: true },
+    const asignaciones = await this.asignacionesRepo.find({
+      where: { semestre, activo: true, estado: EstadoAsignacion.ACTIVO },
+      select: { idUsuario: true, idProyecto: true, semestre: true },
     });
-
-    // 3. Pólizas validadas reales
-    const countPolizas = await this.asignacionesRepo.count({
-      where: { semestre, polizaValidada: true },
-    });
+    const requisitos = [...(await consultarHabilitacion(this.asignacionesRepo.manager, asignaciones)).values()];
+    const countActivos = requisitos.filter((a) => a.habilitadoCampo).length;
+    const countPolizas = requisitos.filter((a) => a.polizaValidada).length;
 
     // 4. Horas totales del mes calculadas
     const sumHorasRaw = await this.asistenciasRepo
