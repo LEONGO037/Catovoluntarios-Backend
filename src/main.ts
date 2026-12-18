@@ -28,6 +28,14 @@ async function bootstrap() {
     credentials: true,
   });
 
+  // Evitar 404 en consola cuando el navegador solicita automáticamente /favicon.ico
+  app.use(
+    '/favicon.ico',
+    (_req: unknown, res: { status: (code: number) => { end: () => void } }) => {
+      res.status(204).end();
+    },
+  );
+
   // Filtro Global de Excepciones
   app.useGlobalFilters(new AllExceptionsFilter());
 
