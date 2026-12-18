@@ -479,7 +479,6 @@ CREATE TABLE documentos_voluntario (
     enviado_revision_en TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
-    CONSTRAINT uq_doc_usuario_semestre_tipo UNIQUE (user_id, semestre_id, tipo_documento),
     CONSTRAINT ck_documento_motivo_veredicto CHECK (
         estado NOT IN ('OBSERVADO', 'RECHAZADO')
         OR (observacion_detalle IS NOT NULL AND observacion_detalle ~ '[^[:space:]]')

@@ -24,7 +24,7 @@ export class SesionInduccionEntity extends BaseEntity {
   facilitador?: string;
 
   @Column({ type: 'int', name: 'proyecto_id', nullable: true })
-  proyectoId?: number;
+  proyectoId?: number | null;
 
   @ManyToOne(() => ProyectoReceptorEntity, {
     nullable: true,

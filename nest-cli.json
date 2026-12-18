@@ -8,7 +8,9 @@
       {
         "include": "modules/semaforos/assets/**/*",
         "outDir": "dist"
-      }
-    ]
+      },
+      "modules/documentos/plantillas/*"
+    ],
+    "watchAssets": true
   }
 }

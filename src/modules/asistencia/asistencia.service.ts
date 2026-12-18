@@ -10,6 +10,7 @@ import { Between, DataSource, In, Repository } from 'typeorm';
 import { RequestUser } from '../../common/decorators/get-user.decorator';
 import { Role } from '../../common/enums/role.enum';
 import { StorageService } from '../storage/storage.service';
+import { bloquearExpediente, consultarHabilitacion, cubreFecha, hoyEnBolivia } from '../documentos/habilitacion-campo';
 import { ProyectoReceptorEntity } from '../proyectos/entities/proyecto-receptor.entity';
 import {
   AsignacionUbicacionEntity,
@@ -31,7 +32,7 @@ import {
   CrearActividadEmergenteDto,
   MarcarAsistenciaDto,
 } from './dtos/asistencia.dto';
-import { calcularHoras, fechaLocalISO, rangoMes } from './utils/calculos.util';
+import { calcularHoras, rangoMes } from './utils/calculos.util';
 
 /** Estados que cuentan como horas válidas (todo menos lo observado por el Catolíder). */
 export const ESTADOS_QUE_SUMAN = [
@@ -201,14 +202,7 @@ export class AsistenciaService {
         'Aún no tienes un proyecto receptor asignado. Consulta con Pastoral UCB.',
       );
     }
-    // RF-07: sin póliza validada e inducción completada no se registran horas en campo.
-    if (!asignacion.habilitadoCampo) {
-      throw new ForbiddenException(
-        'Tus horas en campo están bloqueadas hasta que Pastoral valide tu póliza de seguro y completes la inducción.',
-      );
-    }
-
-    if (dto.fecha > fechaLocalISO()) {
+    if (dto.fecha > hoyEnBolivia()) {
       throw new BadRequestException(
         'No puedes registrar una jornada con fecha futura.',
       );
@@ -237,21 +231,6 @@ export class AsistenciaService {
         ? TipoActividadAsistencia.NO_PRESENCIAL
         : TipoActividadAsistencia.PRESENCIAL;
 
-    if (tipo === TipoActividadAsistencia.PRESENCIAL) {
-      const duplicado = await this.registros.findOne({
-        where: {
-          idAsignacion: asignacion.id,
-          fecha: dto.fecha,
-          tipoActividad: TipoActividadAsistencia.PRESENCIAL,
-        },
-      });
-      if (duplicado) {
-        throw new ConflictException(
-          'Ya registraste una jornada presencial en esa fecha.',
-        );
-      }
-    }
-
     const registro = this.registros.create({
       idAsignacion: asignacion.id,
       fecha: dto.fecha,
@@ -265,11 +244,31 @@ export class AsistenciaService {
       estadoAprobacion: EstadoAsistencia.REGISTRADO,
       registradoPorId: user.id,
     });
-    const guardado = await this.registros.save(registro);
+    const guardado = await this.guardarHoras(asignacion, registro);
     return {
       message: 'Jornada registrada. Tu Catolíder la revisará esta semana.',
       registro: this.vista(guardado),
     };
+  }
+
+  private async guardarHoras(asignacion: AsignacionUbicacionEntity, registro: RegistroAsistenciaEntity) {
+    return this.dataSource.transaction(async (manager) => {
+      await bloquearExpediente(manager, asignacion.idUsuario, asignacion.semestre);
+      const actual = await manager.findOneBy(AsignacionUbicacionEntity, {
+        id: asignacion.id, activo: true, estado: EstadoAsignacion.ACTIVO,
+      });
+      if (!actual) throw new ConflictException('Tu asignación cambió. Vuelve a cargar la pantalla.');
+      const requisitos = (await consultarHabilitacion(manager, [actual])).get(actual)!;
+      if (!requisitos.induccionCompletada || !cubreFecha(requisitos.vigencias, registro.fecha)) {
+        throw new ForbiddenException('Para registrar horas debes completar la inducción y tener una póliza aprobada que cubra la fecha de la actividad.');
+      }
+      if (registro.tipoActividad === TipoActividadAsistencia.PRESENCIAL && await manager.existsBy(RegistroAsistenciaEntity, {
+        idAsignacion: actual.id, fecha: registro.fecha, tipoActividad: TipoActividadAsistencia.PRESENCIAL,
+      })) {
+        throw new ConflictException('Ya registraste una jornada presencial en esa fecha.');
+      }
+      return manager.save(RegistroAsistenciaEntity, registro);
+    });
   }
 
   async misRegistros(
@@ -328,6 +327,7 @@ export class AsistenciaService {
         : { idProyecto: proyectoId, estado: EstadoAsignacion.ACTIVO },
       relations: { usuario: true },
     });
+    const requisitos = await consultarHabilitacion(this.dataSource.manager, asignaciones);
 
     // Horas del semestre por asignación (para la barra de avance hacia la meta)
     const ids = asignaciones.map((a) => a.id);
@@ -359,7 +359,7 @@ export class AsistenciaService {
         ci: a.usuario?.ci ?? '',
         celular: a.usuario?.telefono ?? '',
         carrera: a.usuario?.carrera ?? '',
-        habilitadoCampo: a.habilitadoCampo,
+        habilitadoCampo: requisitos.get(a)?.habilitadoCampo ?? false,
         horasMes: this.redondear(
           propios.reduce((s, r) => s + Number(r.horasCalculadas), 0),
         ),
@@ -758,12 +758,10 @@ export class AsistenciaService {
         'Necesitas un proyecto receptor asignado para sumar horas.',
       );
     }
-    if (!asignacion.habilitadoCampo) {
-      throw new ForbiddenException(
-        'Tus horas están bloqueadas hasta que Pastoral valide tu póliza y completes la inducción.',
-      );
+    if (actividad.semestre !== asignacion.semestre) {
+      throw new ForbiddenException('La actividad pertenece a otra gestión.');
     }
-    if (actividad.fecha > fechaLocalISO()) {
+    if (actividad.fecha > hoyEnBolivia()) {
       throw new BadRequestException(
         'Podrás registrar tu participación el día de la actividad o después.',
       );
@@ -795,7 +793,7 @@ export class AsistenciaService {
       }
     }
 
-    const registro = await this.registros.save(
+    const registro = await this.guardarHoras(asignacion,
       this.registros.create({
         idAsignacion: asignacion.id,
         fecha: actividad.fecha,

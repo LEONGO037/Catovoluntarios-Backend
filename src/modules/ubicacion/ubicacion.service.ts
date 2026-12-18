@@ -12,6 +12,7 @@ import { Role } from '../../common/enums/role.enum';
 import type { RequestUser } from '../../common/decorators/get-user.decorator';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
+import { bloquearExpediente, consultarHabilitacion } from '../documentos/habilitacion-campo';
 import {
   AsignacionUbicacionEntity,
   CondicionVoluntario,
@@ -229,7 +230,6 @@ const ETIQUETAS_MOTIVO: Record<string, string> = {
 const MENSAJE_ETAPA_FINALIZADA =
   'La etapa de ubicación ya fue finalizada por Administración Pastoral.';
 
-import { evaluarRequisitosCampo } from '../documentos/habilitacion-campo.util';
 @Injectable()
 export class UbicacionService {
   private readonly logger = new Logger(UbicacionService.name);
@@ -1003,7 +1003,10 @@ export class UbicacionService {
     });
 
     const userIds = asignaciones.map((a) => a.id_usuario);
-    const edadesMap = await this.getEdadesUsuariosMap(userIds);
+    const [edadesMap, requisitos] = await Promise.all([
+      this.getEdadesUsuariosMap(userIds),
+      consultarHabilitacion(this.dataSource.manager, asignaciones),
+    ]);
 
     return asignaciones.map((a) => {
       const u = a.usuario;
@@ -1024,9 +1027,9 @@ export class UbicacionService {
         condicion: a.condicion,
         edad: edadesMap.get(a.id_usuario) ?? null,
         horario_comprometido: a.horario_comprometido,
-        poliza_validada: a.poliza_validada,
-        induccion_completada: a.induccion_completada,
-        habilitado_campo: a.habilitado_campo,
+        poliza_validada: requisitos.get(a)?.polizaValidada ?? false,
+        induccion_completada: requisitos.get(a)?.induccionCompletada ?? false,
+        habilitado_campo: requisitos.get(a)?.habilitadoCampo ?? false,
         estado: a.estado,
       };
     });
@@ -1196,6 +1199,7 @@ export class UbicacionService {
         );
       }
 
+      await bloquearExpediente(manager, dto.id_usuario, semestre);
       const yaAsignado = await manager.findOne(AsignacionUbicacionEntity, {
         where: {
           idUsuario: dto.id_usuario,
@@ -1211,15 +1215,17 @@ export class UbicacionService {
         );
       }
 
-      // RF-07: los requisitos se leen de la BD (póliza aprobada, inducción asistida), nunca del cliente.
-      const { polizaValidada, induccionCompletada } =
-        await evaluarRequisitosCampo(
-          manager,
-          dto.id_usuario,
-          dto.id_proyecto,
-          semestre,
-        );
-      const habilitadoCampo = polizaValidada && induccionCompletada;
+      // RF-07: los requisitos se leen de la BD (póliza vigente aprobada, inducción asistida), nunca del cliente.
+      const destino = {
+        idUsuario: dto.id_usuario,
+        idProyecto: dto.id_proyecto,
+        semestre,
+      };
+      const requisitos = (await consultarHabilitacion(manager, [destino])).get(
+        destino,
+      )!;
+      const { polizaValidada, induccionCompletada, habilitadoCampo } =
+        requisitos;
 
       const rawCond = String(dto.condicion || '').toUpperCase();
       const condicionFinal = rawCond.includes('ANTIGUO')
@@ -1559,6 +1565,11 @@ export class UbicacionService {
 
       const semestreOperacion =
         asignacionOrigen.semestre || gestionInfo.semestre;
+      await bloquearExpediente(manager, asignacionOrigen.idUsuario, semestreOperacion);
+      const origenVigente = await manager.findOneBy(AsignacionUbicacionEntity, { id: asignacionOrigen.id });
+      if (!origenVigente?.activo || origenVigente.estado !== EstadoAsignacion.ACTIVO) {
+        throw new ConflictException('La asignación de origen ya no está activa.');
+      }
 
       const asignadosDestino = await manager.count(AsignacionUbicacionEntity, {
         where: {
@@ -1587,6 +1598,8 @@ export class UbicacionService {
         await manager.save(asignacionOrigen.proyecto);
       }
 
+      const destino = { idUsuario: asignacionOrigen.idUsuario, idProyecto: dto.id_proyecto_destino, semestre: semestreOperacion };
+      const requisitos = (await consultarHabilitacion(manager, [destino])).get(destino)!;
       const nuevaAsignacion = manager.create(AsignacionUbicacionEntity, {
         idUsuario: asignacionOrigen.id_usuario,
         idProyecto: dto.id_proyecto_destino,
@@ -1595,11 +1608,9 @@ export class UbicacionService {
         horario_comprometido:
           dto.nuevo_horario_comprometido ||
           asignacionOrigen.horario_comprometido,
-        polizaValidada: asignacionOrigen.poliza_validada,
-        induccionCompletada: asignacionOrigen.induccion_completada,
-        habilitadoCampo:
-          asignacionOrigen.poliza_validada &&
-          asignacionOrigen.induccion_completada,
+        polizaValidada: requisitos.polizaValidada,
+        induccionCompletada: requisitos.induccionCompletada,
+        habilitadoCampo: requisitos.habilitadoCampo,
         estado: EstadoAsignacion.ACTIVO,
         activo: true,
       });
@@ -1814,11 +1825,7 @@ export class UbicacionService {
     return await this.notificacionRepository.save(notif);
   }
 
-  async actualizarEstadoDocumental(
-    idAsignacion: number,
-    polizaValidada?: boolean,
-    induccionCompletada?: boolean,
-  ): Promise<AsignacionUbicacionEntity> {
+  async actualizarEstadoDocumental(idAsignacion: number): Promise<AsignacionUbicacionEntity> {
     const asignacion = await this.asignacionRepository.findOne({
       where: { id: idAsignacion },
     });
@@ -1828,16 +1835,15 @@ export class UbicacionService {
       );
     }
 
-    if (polizaValidada !== undefined) {
-      asignacion.poliza_validada = polizaValidada;
-    }
-    if (induccionCompletada !== undefined) {
-      asignacion.induccion_completada = induccionCompletada;
-    }
-
-    asignacion.habilitado_campo =
-      asignacion.poliza_validada && asignacion.induccion_completada;
-
-    return await this.asignacionRepository.save(asignacion);
+    return this.dataSource.transaction(async (manager) => {
+      await bloquearExpediente(manager, asignacion.idUsuario, asignacion.semestre);
+      const actual = await manager.findOneBy(AsignacionUbicacionEntity, { id: idAsignacion });
+      if (!actual) throw new NotFoundException(`Asignación con id ${idAsignacion} no encontrada`);
+      const { polizaValidada, induccionCompletada, habilitadoCampo } = (await consultarHabilitacion(manager, [actual])).get(actual)!;
+      actual.polizaValidada = polizaValidada;
+      actual.induccionCompletada = induccionCompletada;
+      actual.habilitadoCampo = actual.activo && actual.estado === EstadoAsignacion.ACTIVO && habilitadoCampo;
+      return manager.save(actual);
+    });
   }
 }
